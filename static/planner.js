@@ -127,15 +127,42 @@
   function buildPlan(data, opts = {}) {
     const st = data.settings || {};
     const incomes = data.incomes || [];
-    const expenses = data.expenses || [];
-    const goals = data.goals || [];
+    // Debts: minimum payments become bills; the optional monthly extra becomes a goal-like
+    // allocation aimed at the debt chosen by the payoff strategy.
+    const debts = (data.debts || []).filter((d) => num(d.balance) > 0);
+    const expenses = [...(data.expenses || []), ...debts.filter((d) => num(d.minPayment) > 0).map((d) => ({
+      id: 'debt:' + d.id, debtId: d.id, name: d.name || 'Debt', amount: Math.min(num(d.minPayment), num(d.balance)),
+      category: 'Debt', schedType: 'monthly', day: num(d.dueDay) || 1, flexMode: d.flexMode || 'exact',
+    }))];
+    const goals = [...(data.goals || [])];
+    if (num(st.debtExtra) > 0 && debts.length) {
+      const order = [...debts].sort(st.debtStrategy === 'snowball'
+        ? (a, b) => num(a.balance) - num(b.balance)
+        : (a, b) => num(b.apr) - num(a.apr) || num(a.balance) - num(b.balance));
+      const t = order[0];
+      goals.push({ id: 'debt-extra', debtId: t.id, name: `Extra payment: ${t.name}`, kind: 'debt', mode: 'monthly', amount: num(st.debtExtra), strategy: 'auto' });
+    }
     const entries = data.paydayEntries || [];
     const unit = st.roundTo === undefined || st.roundTo === '' ? 1 : num(st.roundTo);
     const cur = st.currency || '$';
     const money = (v) => `${v < 0 ? '-' : ''}${cur}${Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: Number.isInteger(round2(Math.abs(v))) ? 0 : 2, maximumFractionDigits: 2 })}`;
     const setAside = st.allowSetAside !== false;
 
-    const start = toDay(st.startDate) ?? toDay(todayStr());
+    const today = toDay(opts.today || todayStr());
+    // Default start: the most recent payday (so the current pay period is planned in full).
+    let start = toDay(st.startDate);
+    if (start == null) {
+      start = today;
+      let last = null;
+      for (const inc of incomes) {
+        for (const raw of occurrences(inc, today - 70, today + 5)) {
+          const d = shiftWeekend(raw, inc.weekend);
+          if (d <= today && (last == null || d > last)) last = d;
+        }
+      }
+      for (const e of entries) { const d = toDay(e.date); if (d != null && d <= today && d > today - 70 && (last == null || d > last)) last = d; }
+      if (last != null) start = last;
+    }
     const horizon = Math.min(24, Math.max(1, Math.round(num(st.horizonMonths) || 3)));
     const end = addMonths(start, horizon); // exclusive
     const lookAhead = end + 62;
@@ -204,11 +231,16 @@
         const ec = Math.max(e, start);
         const lc = Math.min(l, end - 1);
         const pe = periodFor(ec), pl = periodFor(lc);
+        // How far ahead money may be set aside: splittable bills can be saved up for
+        // (a month ahead, or a year for yearly bills); otherwise one paycheck if allowed.
+        const ahead = ex.saveAhead != null ? num(ex.saveAhead) : ex.split ? (ex.schedType === 'yearly' ? 365 : 31) : 0;
+        let ps = pe;
+        if (ahead > 0) ps = periodFor(Math.max(start, ec - ahead));
+        if (setAside && pe > 0) ps = Math.min(ps, pe - 1);
         const feasible = [];
-        if (setAside && pe > 0) feasible.push(pe - 1);
-        for (let i = pe; i <= pl; i++) feasible.push(i);
+        for (let i = ps; i <= pl; i++) feasible.push(i);
         bills.push({
-          id: ex.id, name: ex.name || 'Bill', category: ex.category || '', amount: amt,
+          id: ex.id, debtId: ex.debtId || null, name: ex.name || 'Bill', category: ex.category || '', amount: amt,
           due, e: ec, l, flexible: mode !== 'exact', mode, feasible, latest: pl, assigned: pl,
           split: !!ex.split && feasible.length > 1,
         });
@@ -333,7 +365,7 @@
     // --- assemble output ---
     const out = periods.map((p) => ({
       date: fromDay(p.day), endDate: fromDay(p.endDay - 1), days: p.days, isPay: p.isPay,
-      income: p.income, sources: p.sources, bills: [], goals: [], billsTotal: 0, savingsTotal: 0, investingTotal: 0,
+      income: p.income, sources: p.sources, bills: [], goals: [], billsTotal: 0, savingsTotal: 0, investingTotal: 0, debtTotal: 0,
     }));
     const billPieces = [
       ...atomic.map((b) => ({ p: b.assigned, b, amount: b.amount })),
@@ -346,6 +378,7 @@
       const p = out[pi];
       const payOn = payDay.get(b);
       p.bills.push({
+        key: `bill|${b.id}|${fromDay(b.due)}|${fromDay(periods[pi].day)}`, expenseId: b.id, debtId: b.debtId,
         name: b.name, category: b.category, amount, total: b.amount, partial: amount < b.amount - 0.005,
         due: fromDay(b.due), payOn: fromDay(payOn),
         windowStart: fromDay(b.e), windowEnd: fromDay(b.l), flexible: b.flexible,
@@ -361,8 +394,9 @@
       const p = out[f.p];
       const ex = p.goals.find((x) => x.id === f.goal.id);
       if (ex) ex.amount = round2(ex.amount + f.amount);
-      else p.goals.push({ id: f.goal.id, name: f.goal.name, kind: f.goal.kind || 'savings', amount: round2(f.amount) });
-      if ((f.goal.kind || 'savings') === 'investing') p.investingTotal += f.amount; else p.savingsTotal += f.amount;
+      else p.goals.push({ key: `goal|${f.goal.id}|${p.date}`, id: f.goal.id, debtId: f.goal.debtId || null, name: f.goal.name, kind: f.goal.kind || 'savings', amount: round2(f.amount) });
+      const kind = f.goal.kind || 'savings';
+      if (kind === 'investing') p.investingTotal += f.amount; else if (kind === 'debt') p.debtTotal += f.amount; else p.savingsTotal += f.amount;
       goalTotals[f.goal.id] = goalTotals[f.goal.id] || { name: f.goal.name, kind: f.goal.kind || 'savings', total: 0 };
       goalTotals[f.goal.id].total = round2(goalTotals[f.goal.id].total + f.amount);
     }
@@ -372,6 +406,7 @@
       p.billsTotal = round2(p.billsTotal);
       p.savingsTotal = round2(p.savingsTotal);
       p.investingTotal = round2(p.investingTotal);
+      p.debtTotal = round2(p.debtTotal);
       p.free = round2(best.free[i]);
       p.freePerDay = round2(best.free[i] / days[i]);
       p.freePerWeek = round2(best.free[i] / days[i] * 7);
@@ -381,7 +416,7 @@
 
     // --- summary & insights ---
     const sum = (k) => round2(out.reduce((s, p) => s + p[k], 0));
-    const totals = { income: sum('income'), bills: sum('billsTotal'), savings: sum('savingsTotal'), investing: sum('investingTotal'), free: sum('free') };
+    const totals = { income: sum('income'), bills: sum('billsTotal'), savings: sum('savingsTotal'), investing: sum('investingTotal'), debt: sum('debtTotal'), free: sum('free') };
     const payIncome = round2(periods.reduce((s, p) => s + p.payIncome, 0));
     const tight = out.reduce((a, b) => (b.freePerDay < a.freePerDay ? b : a), out[0]);
     const baseTightIdx = baseline.perDay.indexOf(Math.min(...baseline.perDay));
@@ -396,8 +431,8 @@
     const weeks = (out.reduce((s, p) => s + p.days, 0)) / 7;
     insights.push({ key: 'weekly', text: `About ${money(round2(totals.free / Math.max(1, weeks)))} per week is free to spend after bills and goals.` });
     if (payIncome > 0) {
-      const rate = (totals.savings + totals.investing) / payIncome * 100;
-      insights.push({ key: 'rate', text: `You are putting ${Math.round(rate)}% of your pay toward savings and investing.` });
+      const rate = (totals.savings + totals.investing + totals.debt) / payIncome * 100;
+      insights.push({ key: 'rate', text: `You are putting ${Math.round(rate)}% of your pay toward savings, investing${totals.debt ? ' and extra debt payments' : ''}.` });
       insights.push({ key: 'bills', text: `Bills take ${Math.round(totals.bills / payIncome * 100)}% of your pay.` });
     }
     if (tight.freePerDay * 7 > baseTight.perDay * 7 + 1) {
@@ -442,7 +477,23 @@
     return L.join('\n');
   }
 
-  const api = { buildPlan, planToText, occurrences, toDay, fromDay, todayStr, addMonths };
+  /** Next n dates (YYYY-MM-DD) of an item's schedule on or after `from`. */
+  function nextDates(item, from, n = 3, weekend) {
+    const f = toDay(from || todayStr());
+    return occurrences(item, f - 3, f + 800).map((d) => shiftWeekend(d, weekend)).filter((d) => d >= f).slice(0, n).map(fromDay);
+  }
+  /** How many times per month a schedule occurs on average. */
+  function monthlyFactor(item) {
+    switch (item.schedType) {
+      case 'weekly': return 52 / 12;
+      case 'everyNWeeks': return 52 / 12 / Math.max(1, +item.every || 2);
+      case 'semimonthly': return 2;
+      case 'monthly': return 1;
+      case 'yearly': return 1 / 12;
+      default: return 0;
+    }
+  }
+  const api = { buildPlan, planToText, occurrences, toDay, fromDay, todayStr, addMonths, nextDates, monthlyFactor, daysInMonth, parts };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Planner = api;
 })(typeof window !== 'undefined' ? window : globalThis);

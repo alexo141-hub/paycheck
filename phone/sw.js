@@ -1,6 +1,6 @@
 /* Offline support: the app shell is cached on first visit, so the app opens without internet. */
-const VERSION = 'pp-v3';
-const SHELL = ['./', './index.html', './app.js', './planner.js', './phone-ai.js', './styles.css', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png'];
+const VERSION = 'pp-v7';
+const SHELL = ['./', './index.html', './planner.js', './finance.js', './ui.js', './app-core.js', './app-views.js', './phone-ai.js', './styles.css', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

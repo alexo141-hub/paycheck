@@ -143,10 +143,10 @@ Show simple arithmetic when you add or subtract. Be brief and practical: a few b
     const models = MODELS.map((mo) => `<label style="display:flex;gap:8px;align-items:flex-start;margin:6px 0">
         <input type="radio" name="aimodel" value="${mo.base}" ${st.choice === mo.base ? 'checked' : ''} ${st.loading ? 'disabled' : ''}>
         <span><strong>${mo.label}</strong> <span class="muted small">${mo.size}${st.cached[mo.base] ? ' · downloaded' : ''}</span><br><span class="muted small">${mo.note}</span>
-        ${st.cached[mo.base] ? ` <button class="btn small danger" data-del="${mo.base}" type="button">Delete</button>` : ''}</span></label>`).join('');
+        ${st.cached[mo.base] ? ` <button class="btn sm danger" data-del="${mo.base}" type="button">Delete</button>` : ''}</span></label>`).join('');
     const running = st.engine && st.modelId === fullId(st.choice);
     host.innerHTML = `
-      <div class="card"><h2>On-device AI <span class="tag">experimental</span></h2>
+      <div class="card"><h2>On-device AI <span class="chip">experimental</span></h2>
         <p class="muted small">A small AI model runs privately on this phone. The first start downloads it once over Wi-Fi. After that it works offline, and your budget is never sent anywhere.</p>
         ${models}
         <div style="margin-top:10px">${running ? '<span><i class="status-dot" style="background:var(--good)"></i>Model is running.</span>'
@@ -157,8 +157,8 @@ Show simple arithmetic when you add or subtract. Be brief and practical: a few b
       <div class="card">
         <div class="chat" id="chatLog">${st.chat.length ? st.chat.map((x) => `<div class="msg ${x.role}">${x.role === 'user' ? esc(x.content) : md(x.content)}</div>`).join('') : '<div class="muted">Start the model, then ask about your plan. Small on-device models make mistakes, so double-check any numbers against the Dashboard.</div>'}</div>
         <form class="chat-input" id="chatForm"><input id="chatQ" placeholder="${st.engine ? 'Ask about your plan…' : 'Start the model first'}" ${st.engine && !st.busy ? '' : 'disabled'} autocomplete="off"><button class="btn primary" ${st.engine && !st.busy ? '' : 'disabled'}>Ask</button></form>
-        <div class="chips">${['Explain my plan simply', 'Which paycheck is tightest?', 'Can I afford $200 extra this month?'].map((q) => `<button class="btn small" data-q="${esc(q)}" ${st.engine && !st.busy ? '' : 'disabled'}>${esc(q)}</button>`).join('')}
-        ${st.chat.length ? '<button class="btn small danger" id="clearChat">Clear chat</button>' : ''}</div>
+        <div class="chips">${['Explain my plan simply', 'Which paycheck is tightest?', 'Can I afford $200 extra this month?'].map((q) => `<button class="btn sm" data-q="${esc(q)}" ${st.engine && !st.busy ? '' : 'disabled'}>${esc(q)}</button>`).join('')}
+        ${st.chat.length ? '<button class="btn sm danger" id="clearChat">Clear chat</button>' : ''}</div>
       </div>`;
     host.querySelectorAll('input[name=aimodel]').forEach((r) => { r.onchange = () => { st.choice = r.value; localStorage.setItem('pp-ai-model', r.value); paint(); }; });
     host.querySelectorAll('[data-del]').forEach((b) => { b.onclick = (e) => { e.preventDefault(); remove(b.dataset.del); }; });

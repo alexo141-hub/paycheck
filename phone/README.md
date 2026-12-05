@@ -1,6 +1,7 @@
 # Paycheck Planner: phone-only version
 
 This version runs entirely on your iPhone (or any phone). It needs no computer and no server.
+It has all the features of the computer version: pay plan, checklists, spending, goals, debts, calendar export, health score and "Can I afford it?".
 
 - **Your data is stored only on the phone**, in Safari's storage for this app. It is never uploaded.
 - **It works offline** after the first visit.
@@ -27,7 +28,7 @@ Only the app's code goes there. Your numbers stay on the phone.
 - **Use the Home Screen icon.** iOS may clear website data that hasn't been used for a while in regular Safari tabs.
   Apps added to the Home Screen are exempt.
 - In the app, go to **Settings → Export backup** now and then. The backup can be saved to Files or iCloud Drive,
-  and **Restore backup** brings it back on any phone or the computer version.
+  and **Restore from backup** brings it back on any phone or the computer version.
 - Data does **not** sync between the phone app and the computer version. Use export and restore to move it across.
 
 ## Updating

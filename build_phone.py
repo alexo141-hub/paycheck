@@ -6,12 +6,14 @@ import shutil
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 SRC, DST = os.path.join(ROOT, "static"), os.path.join(ROOT, "phone")
-for f in ["app.js", "planner.js", "styles.css", "icon-180.png", "icon-192.png", "icon-512.png"]:
+for f in ["planner.js", "finance.js", "ui.js", "app-core.js", "app-views.js", "styles.css", "icon-180.png", "icon-192.png", "icon-512.png"]:
     shutil.copyfile(os.path.join(SRC, f), os.path.join(DST, f))
 
 html = open(os.path.join(SRC, "index.html"), encoding="utf-8").read()
-html = html.replace('<script src="app.js"></script>',
-                    '<script>window.PP_STANDALONE = true;</script>\n  <script src="phone-ai.js"></script>\n  <script src="app.js"></script>\n'
+html = html.replace('<script src="planner.js"></script>',
+                    '<script>window.PP_STANDALONE = true;</script>\n  <script src="planner.js"></script>')
+html = html.replace('<script>App.start();</script>',
+                    '<script src="phone-ai.js"></script>\n  <script>App.start();</script>\n'
                     '  <script>if (\'serviceWorker\' in navigator) navigator.serviceWorker.register(\'sw.js\');</script>')
 assert "PP_STANDALONE" in html
 open(os.path.join(DST, "index.html"), "w", encoding="utf-8").write(html)
