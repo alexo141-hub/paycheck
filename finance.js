@@ -87,34 +87,34 @@
     if (pay <= 0) return { score: 0, grade: 'Add income', parts: [], monthlyPay: 0 };
 
     const saveRate = (plan.totals.savings + plan.totals.investing + plan.totals.debt) / Math.max(1, plan.payIncome);
-    add('Saving & investing', 20 * clamp01(saveRate / 0.2), 20, `${Math.round(saveRate * 100)}% of pay (aim for 20%)`,
-      'Try to put at least 15–20% of your pay toward savings, investing or extra debt payments.');
+    add('Saving & investing', 20 * clamp01(saveRate / 0.2), 20, `${Math.round(saveRate * 100)}% of pay · aim 20%`,
+      'Save 15–20% of your pay.');
 
     const billRate = plan.totals.bills / Math.max(1, plan.payIncome);
-    add('Fixed costs', 20 * clamp01((0.8 - billRate) / 0.3), 20, `Bills are ${Math.round(billRate * 100)}% of pay (50% or less is healthy)`,
-      'Your bills take a big share of your pay. Look for subscriptions to cancel or bills to renegotiate.');
+    add('Fixed costs', 20 * clamp01((0.8 - billRate) / 0.3), 20, `${Math.round(billRate * 100)}% of pay · aim ≤50%`,
+      'Cut a subscription or renegotiate a bill.');
 
     const essentialMonthly = (data.expenses || []).reduce((s, e) => s + num(e.amount) * P.monthlyFactor(e), 0)
       + (data.debts || []).reduce((s, d) => s + (num(d.balance) > 0 ? num(d.minPayment) : 0), 0);
     const ef = (data.goals || []).filter((g) => g.emergency || /emergenc|rainy/i.test(g.name || '')).reduce((s, g) => s + num(g.saved), 0);
     const efMonths = essentialMonthly > 0 ? ef / essentialMonthly : 0;
-    add('Emergency fund', 20 * clamp01(efMonths / 3), 20, `${efMonths.toFixed(1)} months of bills covered (aim for 3–6)`,
-      'Build an emergency fund covering 3 months of bills. Mark a goal as your emergency fund in Goals.');
+    add('Emergency fund', 20 * clamp01(efMonths / 3), 20, `${efMonths.toFixed(1)} months covered · aim 3`,
+      'Build up 3 months of bills in an emergency fund.');
 
     const debts = (data.debts || []).filter((d) => num(d.balance) > 0);
     const minSum = debts.reduce((s, d) => s + num(d.minPayment), 0);
     const dti = minSum / pay;
     const highApr = debts.some((d) => num(d.apr) >= 15);
     add('Debt', debts.length ? Math.max(0, 20 * clamp01(1 - (dti - 0.05) / 0.3) - (highApr ? 5 : 0)) : 20, 20,
-      debts.length ? `Debt payments are ${Math.round(dti * 100)}% of pay${highApr ? ', with high-interest debt' : ''}` : 'No debt',
-      highApr ? 'Pay off high-interest debt first (the avalanche method in Debts saves the most interest).' : 'Keep debt payments under 10–15% of your pay.');
+      debts.length ? `${Math.round(dti * 100)}% of pay${highApr ? ' · high interest' : ''}` : 'No debt',
+      highApr ? 'Pay off high-interest debt first.' : 'Keep debt under 15% of pay.');
 
     const weekly = plan.periods.map((p) => p.freePerWeek);
     const avg = weekly.reduce((a, b) => a + b, 0) / Math.max(1, weekly.length);
     const minW = Math.min(...weekly);
     add('Cash-flow cushion', minW < 0 ? 0 : 20 * clamp01(avg > 0 ? (minW / avg) / 0.6 : 0), 20,
-      minW < 0 ? 'At least one pay period is short' : `Tightest week ${Math.round(minW)} vs average ${Math.round(avg)}`,
-      'Some pay periods are much tighter than others. Make bills flexible or "save up" for them to even things out.');
+      minW < 0 ? 'A paycheck comes up short' : `Tightest week ${Math.round(minW)} · avg ${Math.round(avg)}`,
+      'Make big bills flexible or “save up” for them.');
 
     const score = parts.reduce((s, p) => s + p.score, 0);
     const grade = score >= 85 ? 'Excellent' : score >= 70 ? 'Good' : score >= 50 ? 'Fair' : 'Needs work';

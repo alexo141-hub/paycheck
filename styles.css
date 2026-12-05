@@ -451,3 +451,14 @@ details summary { cursor: pointer; font-weight: 600; }
 /* touch polish */
 .bottom-nav button:focus:not(:focus-visible) { outline: none; }
 @media (max-width: 900px) { #addBtn { display: none; } }
+
+/* compact help: ⓘ buttons */
+.flabel-row { display: inline-flex; align-items: center; gap: 6px; }
+.i-tip { display: inline-grid; place-items: center; width: 17px; height: 17px; border-radius: 50%; border: 1.5px solid var(--text-3); color: var(--text-3);
+  font: 700 10.5px/1 Georgia, serif; font-style: italic; cursor: pointer; background: none; padding: 0; flex: none; vertical-align: middle; }
+.i-tip:hover, .i-tip:focus-visible { border-color: var(--accent); color: var(--accent); }
+.help[hidden] { display: none; }
+.info-body { font-size: 15px; line-height: 1.55; color: var(--text-2); }
+.info-body p { margin: 0 0 10px; }
+.tile.compact { flex-direction: row; align-items: center; gap: 10px; padding: 12px; }
+.tile.compact strong { font-size: 14px; }

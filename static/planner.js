@@ -215,7 +215,7 @@
     const periodFor = (d) => { let k = 0; for (let i = 0; i < P; i++) if (periods[i].day <= d) k = i; return k; };
     const days = periods.map((p) => p.days);
 
-    if (!incomes.length && !entries.length) warnings.push({ level: 'critical', text: 'No income added yet. Add your paychecks under Income.' });
+    if (!incomes.length && !entries.length) warnings.push({ level: 'critical', text: 'Add your income to start.' });
 
     // --- bill occurrences ---
     const bills = [];
@@ -423,27 +423,27 @@
     const baseTight = { date: fromDay(periods[baseTightIdx].day), free: round2(baseline.free[baseTightIdx]), perDay: baseline.perDay[baseTightIdx] };
 
     for (const p of out) {
-      if (p.free < 0) warnings.push({ level: 'critical', text: `Pay period starting ${p.date} is short by ${money(-p.free)}. Lower a goal, make a bill flexible or splittable, or add income.` });
+      if (p.free < 0) warnings.push({ level: 'critical', text: `Paycheck of ${new Date(p.date + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })} is short by ${money(-p.free)}. Lower a goal or make a bill flexible.` });
     }
-    if (totals.free < 0) warnings.push({ level: 'critical', text: `Over the whole plan you are allocating ${money(-totals.free)} more than you earn.` });
+    if (totals.free < 0) warnings.push({ level: 'critical', text: `Plan spends ${money(-totals.free)} more than you earn.` });
 
     const insights = [];
     const weeks = (out.reduce((s, p) => s + p.days, 0)) / 7;
-    insights.push({ key: 'weekly', text: `About ${money(round2(totals.free / Math.max(1, weeks)))} per week is free to spend after bills and goals.` });
+    insights.push({ key: 'weekly', text: `${money(round2(totals.free / Math.max(1, weeks)))}/week to spend after bills and goals.` });
     if (payIncome > 0) {
       const rate = (totals.savings + totals.investing + totals.debt) / payIncome * 100;
-      insights.push({ key: 'rate', text: `You are putting ${Math.round(rate)}% of your pay toward savings, investing${totals.debt ? ' and extra debt payments' : ''}.` });
-      insights.push({ key: 'bills', text: `Bills take ${Math.round(totals.bills / payIncome * 100)}% of your pay.` });
+      insights.push({ key: 'rate', text: `${Math.round(rate)}% of pay goes to savings${totals.debt ? ', investing and debt' : ' and investing'}.` });
+      insights.push({ key: 'bills', text: `Bills take ${Math.round(totals.bills / payIncome * 100)}% of pay.` });
     }
     if (tight.freePerDay * 7 > baseTight.perDay * 7 + 1) {
-      insights.push({ key: 'opt', text: `Optimizing raised your tightest pay period from ${money(round2(baseTight.perDay * 7))}/week to ${money(tight.freePerWeek)}/week of spending money.` });
+      insights.push({ key: 'opt', text: `Smart planning lifts your tightest week from ${money(round2(baseTight.perDay * 7))} to ${money(tight.freePerWeek)}.` });
     }
     const moved = billPieces.filter((x) => x.p !== x.b.latest).length;
-    if (moved) insights.push({ key: 'moved', text: `${moved} bill payment${moved > 1 ? 's are' : ' is'} funded (fully or partly) from an earlier paycheck than usual to even out your spending money.` });
+    if (moved) insights.push({ key: 'moved', text: `${moved} bill${moved > 1 ? 's' : ''} paid from an earlier paycheck to even things out.` });
     const cats = {};
     for (const b of bills) cats[b.category || b.name] = (cats[b.category || b.name] || 0) + b.amount;
     const topCat = Object.entries(cats).sort((a, b) => b[1] - a[1])[0];
-    if (topCat) insights.push({ key: 'top', text: `Your largest expense is "${topCat[0]}" at ${money(round2(topCat[1]))} over this plan.` });
+    if (topCat) insights.push({ key: 'top', text: `Biggest cost: ${topCat[0]} (${money(round2(topCat[1]))}).` });
 
     return {
       start: fromDay(start), end: fromDay(end - 1), periods: out, totals, payIncome,

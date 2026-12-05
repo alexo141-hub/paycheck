@@ -143,19 +143,22 @@
   function fieldHTML(f, v) {
     const val = v[f.k] ?? f.def ?? '';
     const label = typeof f.label === 'function' ? f.label(v) : f.label;
-    const help = f.help ? `<span class="help">${typeof f.help === 'function' ? f.help(v) : f.help}</span>` : '';
+    const help = f.help ? `<span class="help" hidden>${typeof f.help === 'function' ? f.help(v) : f.help}</span>` : '';
+    const tipB = f.help ? '<span class="i-tip" role="button" tabindex="0" aria-label="What does this mean?" data-ftip>i</span>' : '';
+    const lab = `<span class="flabel-row"><span class="flabel">${label}</span>${tipB}</span>`;
+    const labS = `<span class="flabel-row"><span class="flabel strong">${label}</span>${tipB}</span>`;
     const cls = `field ${f.half ? 'half' : ''} ${f.third ? 'third' : ''}`;
     switch (f.type) {
       case 'segmented':
-        return `<div class="${cls}" data-k="${f.k}"><span class="flabel">${label}</span><div class="seg" role="radiogroup">${f.options.map(([o, t]) => `<button type="button" role="radio" data-v="${esc(o)}" class="${String(val) === String(o) ? 'on' : ''}" aria-checked="${String(val) === String(o)}">${t}</button>`).join('')}</div>${help}</div>`;
+        return `<div class="${cls}" data-k="${f.k}">${lab}<div class="seg" role="radiogroup">${f.options.map(([o, t]) => `<button type="button" role="radio" data-v="${esc(o)}" class="${String(val) === String(o) ? 'on' : ''}" aria-checked="${String(val) === String(o)}">${t}</button>`).join('')}</div>${help}</div>`;
       case 'cards':
-        return `<div class="${cls}" data-k="${f.k}"><span class="flabel">${label}</span><div class="choice-cards">${f.options.map(([o, t, d]) => `<button type="button" data-v="${esc(o)}" class="choice ${String(val) === String(o) ? 'on' : ''}"><strong>${t}</strong>${d ? `<span>${d}</span>` : ''}</button>`).join('')}</div>${help}</div>`;
+        return `<div class="${cls}" data-k="${f.k}">${lab}<div class="choice-cards">${f.options.map(([o, t, d]) => `<button type="button" data-v="${esc(o)}" class="choice ${String(val) === String(o) ? 'on' : ''}"><strong>${t}</strong>${d ? `<span>${d}</span>` : ''}</button>`).join('')}</div>${help}</div>`;
       case 'toggle':
-        return `<label class="${cls} toggle-row" data-k="${f.k}"><span><span class="flabel strong">${label}</span>${help}</span><input type="checkbox" class="switch" name="${f.k}" ${val ? 'checked' : ''}></label>`;
+        return `<label class="${cls} toggle-row" data-k="${f.k}"><span>${labS}${help}</span><input type="checkbox" class="switch" name="${f.k}" ${val ? 'checked' : ''}></label>`;
       case 'category':
-        return `<div class="${cls} full" data-k="${f.k}"><span class="flabel">${label}</span><div class="cat-grid">${window.Finance.CATEGORIES.filter(([c]) => !f.exclude || !f.exclude.includes(c)).map(([c, e]) => `<button type="button" data-v="${esc(c)}" class="cat ${val === c ? 'on' : ''}"><span class="emo">${e}</span>${esc(c)}</button>`).join('')}</div>${help}</div>`;
+        return `<div class="${cls} full" data-k="${f.k}">${lab}<div class="cat-grid">${window.Finance.CATEGORIES.filter(([c]) => !f.exclude || !f.exclude.includes(c)).map(([c, e]) => `<button type="button" data-v="${esc(c)}" class="cat ${val === c ? 'on' : ''}"><span class="emo">${e}</span>${esc(c)}</button>`).join('')}</div>${help}</div>`;
       case 'select':
-        return `<label class="${cls}" data-k="${f.k}"><span class="flabel">${label}</span><select name="${f.k}">${f.options.map(([o, t]) => `<option value="${esc(o)}" ${String(val) === String(o) ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>${help}</label>`;
+        return `<label class="${cls}" data-k="${f.k}">${lab}<select name="${f.k}">${f.options.map(([o, t]) => `<option value="${esc(o)}" ${String(val) === String(o) ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>${help}</label>`;
       default: {
         const isMoney = f.type === 'money';
         const type = isMoney || f.type === 'percent' ? 'number' : f.type;
@@ -163,7 +166,7 @@
         const attrs = `${step ? `step="${step}"` : ''} ${f.min != null ? `min="${f.min}"` : isMoney ? 'min="0"' : ''} ${f.max != null ? `max="${f.max}"` : ''} ${type === 'number' ? 'inputmode="decimal"' : ''}`;
         const input = `<input type="${type}" name="${f.k}" value="${esc(val)}" ${attrs} placeholder="${esc(f.placeholder || '')}" ${f.autofocus ? 'data-autofocus' : ''}>`;
         const wrapped = isMoney ? `<div class="affix"><span>${esc(currency)}</span>${input}</div>` : f.type === 'percent' ? `<div class="affix suffix">${input}<span>%</span></div>` : f.suffix ? `<div class="affix suffix">${input}<span>${esc(f.suffix)}</span></div>` : input;
-        return `<label class="${cls} ${f.big ? 'big' : ''}" data-k="${f.k}"><span class="flabel">${label}</span>${wrapped}${help}</label>`;
+        return `<label class="${cls} ${f.big ? 'big' : ''}" data-k="${f.k}">${lab}${wrapped}${help}</label>`;
       }
     }
   }
@@ -201,6 +204,8 @@
       if (onChange) onChange(v);
     };
     host.addEventListener('click', (e) => {
+      const t = e.target.closest('[data-ftip]');
+      if (t) { e.preventDefault(); e.stopPropagation(); const hp = t.closest('[data-k]').querySelector('.help'); if (hp) hp.hidden = !hp.hidden; return; }
       const b = e.target.closest('[data-v]');
       if (!b || !host.contains(b)) return;
       const box = b.closest('[data-k]');
@@ -233,6 +238,14 @@
   }
 
   /** Opens a sheet with a form; resolves via onSave(values). */
+  /** Small ⓘ button for pages; tapping it opens a short explanation. */
+  const infoTexts = {};
+  function info(title, text) { const id = 'i' + Math.random().toString(36).slice(2, 8); infoTexts[id] = { title, text }; return `<button class="i-tip" type="button" data-info="${id}" aria-label="About ${esc(title)}">i</button>`; }
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-info]'); if (!b) return;
+    e.preventDefault(); e.stopPropagation();
+    const t = infoTexts[b.dataset.info]; if (t) sheet({ title: t.title, body: `<div class="info-body">${t.text}</div>` });
+  });
   function formSheet({ title, fields, values, onSave, onDelete, preview, saveText = 'Save', intro }) {
     const s = sheet({ title, body: `${intro ? `<p class="muted">${intro}</p>` : ''}<div data-form></div>`, footer: true });
     const f = form($('[data-form]', s.el), fields, values, { preview });
@@ -255,5 +268,5 @@
   }
   const bar = (pct, color = 'var(--accent)', cls = '') => `<div class="bar ${cls}"><span style="width:${Math.max(0, Math.min(100, pct * 100)).toFixed(1)}%;background:${color}"></span></div>`;
 
-  window.UI = { $, $$, esc, uid, icon, money, setCurrency, fdate, daysBetween, relDay, ordinal, toast, sheet, confirmBox, form, formSheet, ring, bar };
+  window.UI = { $, $$, esc, uid, icon, money, setCurrency, fdate, daysBetween, relDay, ordinal, toast, sheet, confirmBox, form, formSheet, ring, bar, info };
 })();

@@ -207,19 +207,19 @@
 
   const incomeFields = [
     { k: 'name', label: 'Name', type: 'text', required: true, placeholder: 'e.g. Main job' },
-    { k: 'amount', label: 'Take-home pay per paycheck', type: 'money', required: true, big: true, autofocus: true, help: 'What actually lands in your account. You can log the exact amount each payday.' },
-    { k: 'schedType', label: 'How often are you paid?', type: 'segmented', options: [['weekly', 'Weekly'], ['everyNWeeks', 'Every 2+ weeks'], ['semimonthly', 'Twice a month'], ['monthly', 'Monthly']] },
-    { k: 'every', label: 'Every how many weeks?', type: 'segmented', numeric: true, options: [[2, '2 weeks'], [3, '3 weeks'], [4, '4 weeks']], show: (v) => v.schedType === 'everyNWeeks' },
-    { k: 'anchor', label: 'Date of any payday (last or next)', type: 'date', required: true, show: isWeekly },
+    { k: 'amount', label: 'Take-home pay', type: 'money', required: true, big: true, autofocus: true, help: 'What lands in your account after taxes. If it changes, log the exact amount on payday.' },
+    { k: 'schedType', label: 'Paid', type: 'segmented', options: [['weekly', 'Weekly'], ['everyNWeeks', 'Every 2+ weeks'], ['semimonthly', 'Twice a month'], ['monthly', 'Monthly']] },
+    { k: 'every', label: 'Every', numeric: true, options: [[2, '2 weeks'], [3, '3 weeks'], [4, '4 weeks']], show: (v) => v.schedType === 'everyNWeeks' },
+    { k: 'anchor', label: 'A payday date', type: 'date', required: true, show: isWeekly },
     { k: 'day', label: (v) => (v.schedType === 'semimonthly' ? 'First payday' : 'Payday (day of month)'), type: 'number', min: 1, max: 31, half: true, show: (v) => ['monthly', 'semimonthly'].includes(v.schedType) },
     { k: 'day2', label: 'Second payday (31 = last day)', type: 'number', min: 1, max: 31, half: true, show: (v) => v.schedType === 'semimonthly' },
-    { k: 'weekend', label: 'If payday falls on a weekend, I get paid…', type: 'segmented', options: [['before', 'Friday before'], ['after', 'Monday after'], ['none', 'Same day']] },
+    { k: 'weekend', label: 'Weekend payday moves to', type: 'segmented', options: [['before', 'Friday'], ['after', 'Monday'], ['none', 'No change']] },
   ];
   App.editIncome = function (item) {
     U.formSheet({
       title: item ? 'Edit income' : 'Add income', fields: incomeFields,
       values: item ? { ...item } : { name: 'Paycheck', amount: '', schedType: 'everyNWeeks', every: 2, anchor: App.today, day: 15, day2: 31, weekend: 'before' },
-      preview: (v) => (v.amount > 0 ? `Next paydays: <b>${nextList(v, v.weekend)}</b><br>≈ <b>${money(v.amount * P.monthlyFactor(v), { round: true })}</b> per month` : ''),
+      preview: (v) => (v.amount > 0 ? `Next: <b>${nextList(v, v.weekend)}</b> · ≈ ${money(v.amount * P.monthlyFactor(v), { round: true })}/mo` : ''),
       onSave: (v) => { upsert('incomes', item, v); U.toast(item ? 'Income updated' : 'Income added'); },
       onDelete: item ? () => App.remove('incomes', item.id, item.name) : null,
     });
@@ -229,17 +229,17 @@
     { k: 'name', label: 'Name', type: 'text', required: true, placeholder: 'e.g. Rent', half: true, autofocus: true },
     { k: 'amount', label: 'Amount', type: 'money', required: true, half: true },
     { k: 'category', label: 'Category', type: 'category', def: 'Other' },
-    { k: 'schedType', label: 'How often?', type: 'segmented', options: [['monthly', 'Monthly'], ['weekly', 'Weekly'], ['everyNWeeks', 'Every few weeks'], ['semimonthly', 'Twice a month'], ['yearly', 'Yearly'], ['once', 'Once']] },
-    { k: 'day', label: (v) => (v.schedType === 'semimonthly' ? 'First due day' : 'Due day of the month'), type: 'number', min: 1, max: 31, half: true, show: (v) => ['monthly', 'yearly', 'semimonthly'].includes(v.schedType) },
+    { k: 'schedType', label: 'Repeats', type: 'segmented', options: [['monthly', 'Monthly'], ['weekly', 'Weekly'], ['everyNWeeks', 'Every N weeks'], ['semimonthly', 'Twice a month'], ['yearly', 'Yearly'], ['once', 'Once']] },
+    { k: 'day', label: (v) => (v.schedType === 'semimonthly' ? 'First due day' : 'Due day'), type: 'number', min: 1, max: 31, half: true, show: (v) => ['monthly', 'yearly', 'semimonthly'].includes(v.schedType) },
     { k: 'day2', label: 'Second due day', type: 'number', min: 1, max: 31, half: true, show: (v) => v.schedType === 'semimonthly' },
     { k: 'month', label: 'Month', type: 'select', half: true, options: MONTHS.map((m, i) => [i + 1, m]), show: (v) => v.schedType === 'yearly' },
-    { k: 'every', label: 'Every how many weeks?', type: 'number', min: 1, half: true, show: (v) => v.schedType === 'everyNWeeks' },
-    { k: 'anchor', label: 'Any due date (past or next)', type: 'date', required: true, half: true, show: isWeekly },
+    { k: 'every', label: 'Every N weeks', min: 1, half: true, show: (v) => v.schedType === 'everyNWeeks' },
+    { k: 'anchor', label: 'A due date', type: 'date', required: true, half: true, show: isWeekly },
     { k: 'date', label: 'Due date', type: 'date', required: true, show: (v) => v.schedType === 'once' },
-    { k: 'flexMode', label: 'When can it be paid?', type: 'cards', options: [['exact', 'On the due date', 'Autopay or strict deadline'], ['window', 'A few days early or late', 'You pick how many days'], ['month', 'Any time that month', 'Either half of the month works']] },
-    { k: 'before', label: 'Days early allowed', type: 'number', min: 0, half: true, show: (v) => v.flexMode === 'window' },
-    { k: 'after', label: 'Days late allowed', type: 'number', min: 0, half: true, show: (v) => v.flexMode === 'window' },
-    { k: 'split', label: 'Save up for it', type: 'toggle', help: 'Set aside part of it from earlier paychecks so one paycheck doesn’t take the whole hit. Great for rent and yearly bills.' },
+    { k: 'flexMode', label: 'Pay date', type: 'segmented', options: [['exact', 'Exact'], ['window', 'Few days ±'], ['month', 'Any time in month']], help: 'Flexible bills let the planner pick the paycheck that keeps your spending money even.' },
+    { k: 'before', label: 'Days early OK', type: 'number', min: 0, half: true, show: (v) => v.flexMode === 'window' },
+    { k: 'after', label: 'Days late OK', type: 'number', min: 0, half: true, show: (v) => v.flexMode === 'window' },
+    { k: 'split', label: 'Save up for it', type: 'toggle', help: 'Splits it across earlier paychecks so one payday doesn’t take the whole hit. Good for rent and yearly bills.' },
   ];
   App.editBill = function (item) {
     U.formSheet({
@@ -249,7 +249,7 @@
         if (!(v.amount > 0)) return '';
         const nx = nextList(v);
         const f = P.monthlyFactor(v);
-        return `${nx ? `Next due: <b>${nx}</b><br>` : ''}${f ? `≈ <b>${money(v.amount * f, { round: true })}</b> per month · <b>${money(v.amount * f * 12, { round: true })}</b> per year` : 'One-time payment'}`;
+        return `${nx ? `Next: <b>${nx}</b>` : ''}${f && f !== 1 ? ` · ≈ ${money(v.amount * f, { round: true })}/mo` : ''}`;
       },
       onSave: (v) => { upsert('expenses', item, v); U.toast(item ? 'Bill updated' : 'Bill added'); },
       onDelete: item ? () => App.remove('expenses', item.id, item.name) : null,
@@ -257,21 +257,21 @@
   };
 
   const STRATEGIES = [
-    ['auto', 'Smart: balance my paychecks (recommended)'], ['even', 'Split evenly across the month'],
-    ['first', 'All from the first paycheck of the month'], ['last', 'All from the last paycheck of the month'], ['largest', 'All from the biggest paycheck'],
+    ['auto', 'Smart (recommended)'], ['even', 'Split evenly'],
+    ['first', 'First paycheck of the month'], ['last', 'Last paycheck of the month'], ['largest', 'Biggest paycheck'],
   ];
   App.STRATEGIES = STRATEGIES;
   const goalFields = [
     { k: 'name', label: 'Name', type: 'text', required: true, placeholder: 'e.g. Emergency fund', autofocus: true },
     { k: 'kind', label: 'Type', type: 'segmented', options: [['savings', '🏦 Savings'], ['investing', '📈 Investing']] },
-    { k: 'mode', label: 'How do you want to contribute?', type: 'cards', options: [['monthly', 'An amount each month', 'e.g. $300 a month'], ['perPaycheck', 'Every paycheck', 'Same amount each payday'], ['percent', 'A % of my pay', 'e.g. 10% of each paycheck'], ['target', 'Reach a total by a date', 'e.g. $3,000 by June']] },
+    { k: 'mode', label: 'Save', type: 'segmented', options: [['monthly', 'Per month'], ['perPaycheck', 'Per paycheck'], ['percent', '% of pay'], ['target', 'Total by date']] },
     { k: 'amount', label: (v) => (v.mode === 'target' ? 'Target total' : v.mode === 'perPaycheck' ? 'Amount per paycheck' : 'Amount per month'), type: 'money', half: true, required: true, show: (v) => v.mode !== 'percent' },
-    { k: 'pct', label: 'Percent of each paycheck', type: 'percent', half: true, required: true, show: (v) => v.mode === 'percent' },
+    { k: 'pct', label: 'Percent', type: 'percent', half: true, required: true, show: (v) => v.mode === 'percent' },
     { k: 'targetDate', label: 'Target date', type: 'date', half: true, required: true, show: (v) => v.mode === 'target' },
     { k: 'saved', label: 'Already saved', type: 'money', half: true },
-    { k: 'goalTarget', label: 'Goal total (optional)', type: 'money', half: true, show: (v) => v.mode !== 'target', help: 'Shows progress and when you’ll get there.' },
-    { k: 'strategy', label: 'Take it from which paychecks?', type: 'select', options: STRATEGIES, show: (v) => v.mode === 'monthly' || v.mode === 'target' },
-    { k: 'emergency', label: 'This is my emergency fund', type: 'toggle', help: 'Used for your financial health score.', show: (v) => v.kind === 'savings' },
+    { k: 'goalTarget', label: 'Goal total (optional)', type: 'money', half: true, show: (v) => v.mode !== 'target' },
+    { k: 'strategy', label: 'From which paychecks', type: 'select', options: STRATEGIES, help: 'Smart picks the paychecks that keep your spending money most even.', show: (v) => v.mode === 'monthly' || v.mode === 'target' },
+    { k: 'emergency', label: 'Emergency fund', type: 'toggle', show: (v) => v.kind === 'savings' },
   ];
   App.editGoal = function (item) {
     const values = item ? { ...item, pct: item.mode === 'percent' ? item.amount : '' } : { name: '', kind: 'savings', mode: 'monthly', amount: '', pct: 10, saved: 0, goalTarget: '', strategy: 'auto', targetDate: P.fromDay(P.addMonths(P.toDay(App.today), 6)), emergency: false };
@@ -281,9 +281,9 @@
         if (v.mode === 'target' && v.amount > 0 && v.targetDate) {
           const months = Math.max(1, Math.round(U.daysBetween(App.today, v.targetDate) / 30.44));
           const need = Math.max(0, v.amount - (+v.saved || 0));
-          return `About <b>${money(need / months, { round: true })} per month</b> for ${months} month${months > 1 ? 's' : ''} to reach ${money(v.amount)}.`;
+          return `≈ <b>${money(need / months, { round: true })}/mo</b> for ${months} month${months > 1 ? 's' : ''}`;
         }
-        if (v.mode === 'monthly' && v.amount > 0) return `That’s <b>${money(v.amount * 12, { round: true })}</b> a year.`;
+        if (v.mode === 'monthly' && v.amount > 0) return `${money(v.amount * 12, { round: true })}/year`;
         return '';
       },
       onSave: (v) => {
@@ -297,7 +297,7 @@
   };
   App.adjustGoal = function (g) {
     U.formSheet({
-      title: `Update ${g.name}`, saveText: 'Save balance', intro: 'Enter the balance you have saved right now (for example after a deposit or withdrawal).',
+      title: `Update ${g.name}`, saveText: 'Save balance', 
       fields: [{ k: 'saved', label: 'Current balance', type: 'money', big: true, autofocus: true }], values: { saved: g.saved },
       onSave: (v) => { g.saved = +v.saved || 0; App.commit(); U.toast('Balance updated'); },
     });
@@ -306,20 +306,20 @@
   const debtFields = [
     { k: 'name', label: 'Name', type: 'text', required: true, placeholder: 'e.g. Credit card', autofocus: true },
     { k: 'balance', label: 'Current balance', type: 'money', required: true, half: true },
-    { k: 'apr', label: 'Interest rate (APR)', type: 'percent', half: true },
-    { k: 'minPayment', label: 'Minimum monthly payment', type: 'money', required: true, half: true },
-    { k: 'dueDay', label: 'Due day of month', type: 'number', min: 1, max: 31, half: true },
+    { k: 'apr', label: 'APR', type: 'percent', half: true },
+    { k: 'minPayment', label: 'Minimum / month', type: 'money', required: true, half: true },
+    { k: 'dueDay', label: 'Due day', type: 'number', min: 1, max: 31, half: true },
   ];
   App.editDebt = function (item) {
     U.formSheet({
       title: item ? 'Edit debt' : 'Add a debt', fields: debtFields,
       values: item ? { ...item } : { name: '', balance: '', apr: '', minPayment: '', dueDay: 15 },
-      intro: item ? '' : 'Minimum payments are added to your plan automatically, like bills.',
+      
       preview: (v) => {
         if (!(v.balance > 0 && v.minPayment > 0)) return '';
         const r = F.simulateDebts([{ id: 'x', name: v.name, balance: v.balance, apr: v.apr, minPayment: v.minPayment }], 0, 'minimum', App.today);
-        if (r.stalled) return '⚠️ The minimum payment doesn’t cover the interest. This debt will never be paid off at this rate.';
-        return `Paying only the minimum: paid off in <b>${Math.floor(r.months / 12) ? Math.floor(r.months / 12) + 'y ' : ''}${r.months % 12}m</b> with <b>${money(r.totalInterest, { round: true })}</b> of interest.`;
+        if (r.stalled) return '⚠️ Minimum doesn’t cover the interest.';
+        return `Minimums only: paid off in <b>${Math.floor(r.months / 12) ? Math.floor(r.months / 12) + 'y ' : ''}${r.months % 12}m</b>, ${money(r.totalInterest, { round: true })} interest`;
       },
       onSave: (v) => { upsert('debts', item, v, { startBalance: v.balance }); U.toast(item ? 'Debt updated' : 'Debt added'); },
       onDelete: item ? () => App.remove('debts', item.id, item.name) : null,
@@ -340,7 +340,7 @@
         const pk = App.pocket();
         if (!pk || item || !(v.amount > 0) || v.date < pk.period.date || v.date > pk.period.endDate) return '';
         const left = pk.remaining - v.amount;
-        return left >= 0 ? `You’ll have <b>${money(left, { round: true })}</b> left until payday (${money(left / pk.daysLeft, { round: true })}/day).` : `⚠️ This puts you <b>${money(-left, { round: true })}</b> over your spending money for this pay period.`;
+        return left >= 0 ? `<b>${money(left, { round: true })}</b> left until payday` : `⚠️ <b>${money(-left, { round: true })}</b> over budget`;
       },
       onSave: (v) => { upsert('transactions', item, v); U.toast(item ? 'Purchase updated' : `${money(v.amount)} logged`); },
       onDelete: item ? () => App.remove('transactions', item.id, item.note || 'Purchase') : null,
@@ -350,11 +350,11 @@
   App.editPayday = function (item) {
     const opts = [...App.data.incomes.map((i) => [i.id, i.name]), ['', 'Extra / one-off income']];
     U.formSheet({
-      title: item ? 'Edit payday' : 'Log a payday', intro: item ? '' : 'Enter what you actually received. It replaces the usual amount for that payday, or adds one-off income like a bonus.',
+      title: item ? 'Edit payday' : 'Log a payday', 
       fields: [
-        { k: 'amount', label: 'Amount received', type: 'money', required: true, big: true, autofocus: true },
-        { k: 'date', label: 'Date received', type: 'date', required: true, half: true },
-        { k: 'incomeId', label: 'Which income?', type: 'select', options: opts, half: true },
+        { k: 'amount', label: 'Amount', type: 'money', required: true, big: true, autofocus: true },
+        { k: 'date', label: 'Date', type: 'date', required: true, half: true },
+        { k: 'incomeId', label: 'Income', type: 'select', options: opts, half: true },
         { k: 'note', label: 'Note', type: 'text', placeholder: 'e.g. overtime, bonus' },
       ],
       values: item ? { ...item } : { amount: App.data.incomes[0]?.amount ?? '', date: App.today, incomeId: App.data.incomes[0]?.id ?? '', note: '' },
@@ -365,13 +365,11 @@
 
   App.quickAdd = function () {
     const s = U.sheet({
-      title: 'Add something',
+      title: 'Add',
       body: `<div class="tiles">
-        ${[['spend', 'wallet', 'Log spending', 'A purchase from your spending money'], ['bill', 'receipt', 'Bill or expense', 'Rent, phone, subscriptions…'],
-          ['goal', 'target', 'Savings goal', 'Save or invest toward something'], ['income', 'cash', 'Income', 'A paycheck or side income'],
-          ['debt', 'card', 'Debt', 'Credit card, loan…'], ['payday', 'check', 'Log a payday', 'The exact amount you received'],
-          ['afford', 'calc', 'Can I afford it?', 'Test a purchase against your plan'], ['import', 'upload', 'Import bank CSV', 'Add purchases from your bank']]
-          .map(([k, ic, t, d]) => `<button class="tile" data-k="${k}"><span class="avatar sm accent">${icon(ic, 18)}</span><strong>${t}</strong><span>${d}</span></button>`).join('')}
+        ${[['spend', 'wallet', 'Spending'], ['bill', 'receipt', 'Bill'], ['goal', 'target', 'Goal'], ['income', 'cash', 'Income'],
+          ['debt', 'card', 'Debt'], ['payday', 'check', 'Payday'], ['afford', 'calc', 'Can I afford it?'], ['import', 'upload', 'Bank CSV']]
+          .map(([k, ic, t]) => `<button class="tile compact" data-k="${k}"><span class="avatar sm accent">${icon(ic, 18)}</span><strong>${t}</strong></button>`).join('')}
       </div>`,
     });
     s.el.querySelectorAll('[data-k]').forEach((b) => {
@@ -422,7 +420,7 @@
     const fresh = res.items.filter((t) => !have.has(`${t.date}|${t.amount}|${t.note}`));
     const s = U.sheet({
       title: 'Import purchases', wide: true,
-      body: `<p class="muted">Found <b>${res.items.length}</b> purchases${res.skipped ? ` (skipped ${res.skipped} deposits or unreadable rows)` : ''}. ${fresh.length < res.items.length ? `${res.items.length - fresh.length} are already in the app.` : ''} Categories were guessed from the description. You can change them later.</p>
+      body: `<p class="muted"><b>${fresh.length}</b> new purchase${fresh.length === 1 ? '' : 's'}${res.items.length > fresh.length ? ` · ${res.items.length - fresh.length} already added` : ''}</p>
         <div class="list" style="max-height:45vh;overflow:auto">${fresh.slice(0, 200).map((t) => `<div class="item"><span class="avatar sm">${F.emojiFor(t.category)}</span><div class="main-col"><div class="title">${esc(t.note || t.category)}</div><div class="meta">${fdate(t.date, { year: true })} · ${esc(t.category)}</div></div><div class="amt">${money(t.amount)}</div></div>`).join('') || '<div class="empty">Nothing new to import.</div>'}</div>`,
       footer: true,
     });
@@ -459,16 +457,16 @@
       const foot = s.foot;
       if (st.step === 0) {
         s.setTitle('');
-        host.innerHTML = `<div class="welcome"><div class="logo-mark">${icon('wallet', 32)}</div><h2>Let’s plan your paychecks</h2>
-          <p class="muted">Answer a few quick questions (about 2 minutes). You can change everything later.</p>
+        host.innerHTML = `<div class="welcome"><div class="logo-mark">${icon('wallet', 32)}</div><h2>Plan your paychecks</h2>
+          <p class="muted">4 quick steps.</p>
           <div class="feature-list">
-            <div>${icon('check')}<span><b>Know what’s safe to spend</b> every day until your next payday.</span></div>
-            <div>${icon('check')}<span><b>Bills and savings split smartly</b> across your paychecks, so no payday leaves you broke.</span></div>
-            <div>${icon('check')}<span><b>Track goals and debts</b> and get a plan to pay them off faster.</span></div>
-            <div>${icon('lock')}<span><b>Private:</b> everything stays on your ${STANDALONE ? 'phone' : 'computer'}.</span></div>
+            <div>${icon('check')}<span>What’s safe to spend each day</span></div>
+            <div>${icon('check')}<span>Bills and savings split across paychecks</span></div>
+            <div>${icon('check')}<span>Goals and debt payoff</span></div>
+            <div>${icon('lock')}<span>Stays on your ${STANDALONE ? 'phone' : 'computer'}</span></div>
           </div></div>`;
-        foot.innerHTML = `<button class="btn ghost" data-sample>Explore with sample data</button><button class="btn primary" data-next>Get started ${icon('arrow', 16)}</button>`;
-        $('[data-sample]', s.el).onclick = () => { App.data = sampleData(); s.close(); App.commit(); U.toast('Sample data loaded. Clear it any time in Settings.'); };
+        foot.innerHTML = `<button class="btn ghost" data-sample>Try sample data</button><button class="btn primary" data-next>Start ${icon('arrow', 16)}</button>`;
+        $('[data-sample]', s.el).onclick = () => { App.data = sampleData(); s.close(); App.commit(); U.toast('Sample data loaded'); };
       } else if (st.step === 1) {
         s.setTitle('How do you get paid?');
         host.innerHTML = steps() + '<div data-f></div>';
@@ -476,18 +474,18 @@
           preview: (v) => (v.amount > 0 ? `Next paydays: <b>${nextList(v, v.weekend)}</b>` : ''),
         });
       } else if (st.step === 2) {
-        s.setTitle('What do you have right now?');
+        s.setTitle('Money on hand');
         host.innerHTML = steps() + '<div data-f></div>';
-        incomeForm = U.form($('[data-f]', host), [{ k: 'balance', label: 'Money in your account that isn’t set aside for anything', type: 'money', big: true, autofocus: true, help: 'Leave empty if you’re not sure. It’s added to your current pay period.' }], { balance: st.balance });
+        incomeForm = U.form($('[data-f]', host), [{ k: 'balance', label: 'Spare cash in your account (optional)', type: 'money', big: true, autofocus: true, help: 'Money not already meant for a bill. It’s added to this pay period.' }], { balance: st.balance });
       } else if (st.step === 3) {
-        s.setTitle('Your regular bills');
-        host.innerHTML = `${steps()}<p class="muted">Tap to add common bills, then adjust amounts and due days. You can fine-tune details (like flexible dates) later.</p>
+        s.setTitle('Your bills');
+        host.innerHTML = `${steps()}<p class="muted">Tap to add, then set amount and due day.</p>
           <div class="tmpl">${BILL_TEMPLATES.map((t, i) => `<button class="cat" data-t="${i}"><span class="emo">${t[0]}</span>${t[1]}</button>`).join('')}<button class="cat" data-t="custom"><span class="emo">➕</span>Other</button></div>
-          <div class="quick-row tiny muted" style="margin-bottom:2px"><span></span><span>Name</span><span>Amount</span><span>Due day</span><span></span></div>
+          ${st.bills.length ? '<div class="quick-row tiny muted" style="margin-bottom:2px"><span></span><span>Name</span><span>Amount</span><span>Due day</span><span></span></div>' : ''}
           ${st.bills.map((b) => `<div class="quick-row" data-row><span class="emo" style="font-size:20px;text-align:center">${b.emoji}</span>
             <input data-f="name" value="${esc(b.name)}"><div class="affix"><span>${esc(App.data.settings.currency)}</span><input data-f="amount" type="number" inputmode="decimal" value="${b.amount}"></div>
             ${b.schedType === 'weekly' ? '<span class="small muted">weekly</span>' : `<input data-f="day" type="number" min="1" max="31" value="${b.day}">`}
-            <button class="icon-btn" data-rm aria-label="Remove">${icon('x', 18)}</button></div>`).join('') || '<div class="empty small">No bills added yet.</div>'}`;
+            <button class="icon-btn" data-rm aria-label="Remove">${icon('x', 18)}</button></div>`).join('') || ''}`;
         host.querySelectorAll('[data-t]').forEach((b) => {
           b.onclick = () => {
             readBills();
@@ -498,13 +496,13 @@
         });
         host.querySelectorAll('[data-rm]').forEach((b, i) => { b.onclick = () => { readBills(); st.bills.splice(i, 1); paint(); }; });
       } else if (st.step === 4) {
-        s.setTitle('What are you saving for?');
+        s.setTitle('Savings goals');
         const g = st.goals;
-        host.innerHTML = `${steps()}<p class="muted">Pick any that apply. The app figures out which paychecks to take it from.</p>
+        host.innerHTML = `${steps()}
           <div class="stack" style="gap:10px">
-            <label class="toggle-row"><span><span class="flabel strong">🛟 Emergency fund</span><span class="help">Aim for 3–6 months of bills.</span></span><div class="row"><div class="affix" style="width:130px"><span>${esc(App.data.settings.currency)}</span><input data-g="ef" type="number" value="${g.ef.amount}"></div><span class="small muted">/mo</span><input type="checkbox" class="switch" data-on="ef" ${g.ef.on ? 'checked' : ''}></div></label>
-            <label class="toggle-row"><span><span class="flabel strong">📈 Investing</span><span class="help">A percentage of each paycheck.</span></span><div class="row"><div class="affix suffix" style="width:100px"><input data-g="inv" type="number" value="${g.inv.pct}"><span>%</span></div><input type="checkbox" class="switch" data-on="inv" ${g.inv.on ? 'checked' : ''}></div></label>
-            <label class="toggle-row"><span><span class="flabel strong">✈️ Vacation / big purchase</span><span class="help">Save a total within 6 months.</span></span><div class="row"><div class="affix" style="width:130px"><span>${esc(App.data.settings.currency)}</span><input data-g="trip" type="number" value="${g.trip.amount}"></div><input type="checkbox" class="switch" data-on="trip" ${g.trip.on ? 'checked' : ''}></div></label>
+            <label class="toggle-row"><span><span class="flabel strong">🛟 Emergency fund</span></span><div class="row"><div class="affix" style="width:130px"><span>${esc(App.data.settings.currency)}</span><input data-g="ef" type="number" value="${g.ef.amount}"></div><span class="small muted">/mo</span><input type="checkbox" class="switch" data-on="ef" ${g.ef.on ? 'checked' : ''}></div></label>
+            <label class="toggle-row"><span><span class="flabel strong">📈 Investing</span></span><div class="row"><div class="affix suffix" style="width:100px"><input data-g="inv" type="number" value="${g.inv.pct}"><span>%</span></div><input type="checkbox" class="switch" data-on="inv" ${g.inv.on ? 'checked' : ''}></div></label>
+            <label class="toggle-row"><span><span class="flabel strong">✈️ Trip or big purchase</span><span class="help">within 6 months</span></span><div class="row"><div class="affix" style="width:130px"><span>${esc(App.data.settings.currency)}</span><input data-g="trip" type="number" value="${g.trip.amount}"></div><input type="checkbox" class="switch" data-on="trip" ${g.trip.on ? 'checked' : ''}></div></label>
           </div>`;
         host.querySelectorAll('[data-on]').forEach((c) => { c.onchange = () => { g[c.dataset.on].on = c.checked; }; });
         host.querySelectorAll('[data-g]').forEach((inp) => { inp.oninput = () => { const k = inp.dataset.g; if (k === 'inv') g.inv.pct = +inp.value; else g[k].amount = +inp.value; g[k].on = true; host.querySelector(`[data-on=${k}]`).checked = true; }; });

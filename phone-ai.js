@@ -8,9 +8,9 @@
   'use strict';
 
   const MODELS = [
-    { base: 'Llama-3.2-1B-Instruct', label: 'Llama 3.2 1B', size: '≈0.9 GB', note: 'Recommended. Works on most recent iPhones.' },
-    { base: 'Qwen2.5-1.5B-Instruct', label: 'Qwen 2.5 1.5B', size: '≈1.6 GB', note: 'Better answers. Needs a newer iPhone (Pro models from iPhone 15 on).' },
-    { base: 'Qwen2.5-0.5B-Instruct', label: 'Qwen 2.5 0.5B', size: '≈0.5 GB', note: 'Smallest and fastest, but the weakest answers.' },
+    { base: 'Llama-3.2-1B-Instruct', label: 'Llama 3.2 1B', size: '≈0.9 GB', note: 'Recommended' },
+    { base: 'Qwen2.5-1.5B-Instruct', label: 'Qwen 2.5 1.5B', size: '≈1.6 GB', note: 'Smarter · iPhone 15 Pro or newer' },
+    { base: 'Qwen2.5-0.5B-Instruct', label: 'Qwen 2.5 0.5B', size: '≈0.5 GB', note: 'Fastest · weakest' },
   ];
   const SYSTEM = `You are a careful personal-finance assistant running privately on the user's phone.
 You get the user's budget plan, computed by a planner. Use ONLY these numbers and never invent amounts.
@@ -24,10 +24,10 @@ Show simple arithmetic when you add or subtract. Be brief and practical: a few b
   let host = null;
 
   async function checkSupport() {
-    if (!('gpu' in navigator)) return { ok: false, why: 'This browser does not support WebGPU, which the on-device AI needs. On iPhone it needs iOS 26 or newer. Everything else in the app works without AI.' };
+    if (!('gpu' in navigator)) return { ok: false, why: 'Needs iOS 26 or newer (WebGPU). Everything else works without it.' };
     try {
       const ad = await navigator.gpu.requestAdapter();
-      if (!ad) return { ok: false, why: 'WebGPU is present but no GPU adapter is available on this device.' };
+      if (!ad) return { ok: false, why: 'This device can’t run the AI (no GPU available).' };
       return { ok: true, f16: ad.features.has('shader-f16') };
     } catch (e) { return { ok: false, why: 'WebGPU error: ' + e.message }; }
   }
@@ -59,7 +59,7 @@ Show simple arithmetic when you add or subtract. Be brief and practical: a few b
       st.modelId = id;
       st.cached[st.choice] = true;
     } catch (e) {
-      st.error = `Could not start the model: ${e.message || e}. It may need more memory than this phone has. Try a smaller model.`;
+      st.error = `Couldn’t start: ${e.message || e}. Try a smaller model.`;
       st.engine = null;
     }
     st.loading = false;
@@ -133,7 +133,7 @@ Show simple arithmetic when you add or subtract. Be brief and practical: a few b
     if (!host || !ctx.isActive()) return;
     const { esc, md } = ctx;
     if (!st.support) {
-      host.innerHTML = '<div class="card">Checking whether this device can run AI…</div>';
+      host.innerHTML = '<div class="card muted">Checking…</div>';
       return;
     }
     if (!st.support.ok) {
@@ -142,23 +142,23 @@ Show simple arithmetic when you add or subtract. Be brief and practical: a few b
     }
     const models = MODELS.map((mo) => `<label style="display:flex;gap:8px;align-items:flex-start;margin:6px 0">
         <input type="radio" name="aimodel" value="${mo.base}" ${st.choice === mo.base ? 'checked' : ''} ${st.loading ? 'disabled' : ''}>
-        <span><strong>${mo.label}</strong> <span class="muted small">${mo.size}${st.cached[mo.base] ? ' · downloaded' : ''}</span><br><span class="muted small">${mo.note}</span>
+        <span><strong>${mo.label}</strong> <span class="muted small">${mo.size} · ${mo.note}${st.cached[mo.base] ? ' · downloaded' : ''}</span>
         ${st.cached[mo.base] ? ` <button class="btn sm danger" data-del="${mo.base}" type="button">Delete</button>` : ''}</span></label>`).join('');
     const running = st.engine && st.modelId === fullId(st.choice);
     host.innerHTML = `
       <div class="card"><h2>On-device AI <span class="chip">experimental</span></h2>
-        <p class="muted small">A small AI model runs privately on this phone. The first start downloads it once over Wi-Fi. After that it works offline, and your budget is never sent anywhere.</p>
+        <p class="muted small">Runs privately on this phone. One-time download (use Wi-Fi).</p>
         ${models}
-        <div style="margin-top:10px">${running ? '<span><i class="status-dot" style="background:var(--good)"></i>Model is running.</span>'
+        <div style="margin-top:10px">${running ? '<span><i class="status-dot" style="background:var(--good)"></i>Running</span>'
           : `<button class="btn primary" id="aiStart" ${st.loading ? 'disabled' : ''}>${st.loading ? 'Loading…' : st.cached[st.choice] ? 'Start model' : 'Download & start'}</button>`}</div>
-        ${st.loading ? `<p class="small" id="aiProgress">${esc(st.progress)}</p><p class="muted small">Keep the app open while it loads.</p>` : ''}
+        ${st.loading ? `<p class="small" id="aiProgress">${esc(st.progress)}</p><p class="muted small">Keep the app open.</p>` : ''}
         ${st.error ? `<p class="neg small">${esc(st.error)}</p>` : ''}
       </div>
       <div class="card">
-        <div class="chat" id="chatLog">${st.chat.length ? st.chat.map((x) => `<div class="msg ${x.role}">${x.role === 'user' ? esc(x.content) : md(x.content)}</div>`).join('') : '<div class="muted">Start the model, then ask about your plan. Small on-device models make mistakes, so double-check any numbers against the Dashboard.</div>'}</div>
-        <form class="chat-input" id="chatForm"><input id="chatQ" placeholder="${st.engine ? 'Ask about your plan…' : 'Start the model first'}" ${st.engine && !st.busy ? '' : 'disabled'} autocomplete="off"><button class="btn primary" ${st.engine && !st.busy ? '' : 'disabled'}>Ask</button></form>
-        <div class="chips">${['Explain my plan simply', 'Which paycheck is tightest?', 'Can I afford $200 extra this month?'].map((q) => `<button class="btn sm" data-q="${esc(q)}" ${st.engine && !st.busy ? '' : 'disabled'}>${esc(q)}</button>`).join('')}
-        ${st.chat.length ? '<button class="btn sm danger" id="clearChat">Clear chat</button>' : ''}</div>
+        <div class="chat" id="chatLog">${st.chat.length ? st.chat.map((x) => `<div class="msg ${x.role}">${x.role === 'user' ? esc(x.content) : md(x.content)}</div>`).join('') : '<div class="muted">Start the model, then ask. Double-check numbers.</div>'}</div>
+        <form class="chat-input" id="chatForm"><input id="chatQ" placeholder="${st.engine ? 'Ask…' : 'Start the model first'}" ${st.engine && !st.busy ? '' : 'disabled'} autocomplete="off"><button class="btn primary" ${st.engine && !st.busy ? '' : 'disabled'}>Ask</button></form>
+        <div class="chips">${['Explain my plan', 'Tightest paycheck?', 'Afford $200 extra?'].map((q) => `<button class="btn sm" data-q="${esc(q)}" ${st.engine && !st.busy ? '' : 'disabled'}>${esc(q)}</button>`).join('')}
+        ${st.chat.length ? '<button class="btn sm danger" id="clearChat">Clear</button>' : ''}</div>
       </div>`;
     host.querySelectorAll('input[name=aimodel]').forEach((r) => { r.onchange = () => { st.choice = r.value; localStorage.setItem('pp-ai-model', r.value); paint(); }; });
     host.querySelectorAll('[data-del]').forEach((b) => { b.onclick = (e) => { e.preventDefault(); remove(b.dataset.del); }; });
