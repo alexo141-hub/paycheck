@@ -13,7 +13,9 @@ It can also use a **local AI** (through [Ollama](https://ollama.com)) to explain
 ## What's inside
 
 - **Guided setup.** A short first-run wizard covers your pay, current balance, common bills and goals. You can also explore with sample data first.
-- **Home.** Shows *safe to spend today*, how much is left until payday, a to-do checklist for this paycheck, upcoming bills, your financial health and goals.
+- **Home.** Shows how much is **left until payday** (and what's safe to spend today), a to-do checklist, this paycheck's purchases (edit or delete any of them), where each paycheck goes, upcoming bills, health and goals.
+- **Starts from your real bank balance.** Setup asks what's in your account. Update it any time (Pay plan → Starting point) and the plan restarts from there.
+- **Payday check-in.** On payday the app asks what you actually took home (and optionally your new bank balance).
 - **Pay plan.** Each paycheck as a card showing exactly what to pay, set aside and move, with checkboxes.
   Ticking a goal adds to its saved amount. Ticking a debt payment lowers the balance. Every tick can be undone.
 - **Calendar.** Paydays and bills by month. **Export to your phone's calendar** (.ics) with reminders.
@@ -79,7 +81,7 @@ The numbers in the plan come from the deterministic planner, not the AI, so the 
 ## How you describe things
 
 **Income**: every N weeks (bi-weekly etc.), weekly, twice a month on set dates, or monthly. You can choose to move weekend paydays to the Friday before.
-When you get paid, use **Payday log** to enter the exact amount. It replaces the usual amount for that payday. You can also log one-off income like bonuses.
+On payday the app asks what you took home. You can also log it under **Income → Actual paydays**. It replaces the usual amount for that payday. You can also log one-off income like bonuses.
 
 **Bills**: monthly, every N weeks, weekly, twice a month, yearly or one time. For each bill choose when it can be paid:
 - **Exact**: it must be paid on the due date.

@@ -12,7 +12,7 @@
 
   // ---------- data ----------
   const DEFAULT_SETTINGS = {
-    startDate: '', horizonMonths: 3, startingBalance: 0, allowSetAside: true, roundTo: 1, currency: '$', theme: 'auto',
+    startDate: '', horizonMonths: 3, startingBalance: 0, bankBalance: '', bankDate: '', payPromptFrom: '', allowSetAside: true, roundTo: 1, currency: '$', theme: 'auto',
     ollamaUrl: 'http://localhost:11434', ollamaModel: 'llama3.2', debtExtra: 0, debtStrategy: 'avalanche', expectedReturn: 7, name: '',
   };
   function normalize(d) {
@@ -23,6 +23,7 @@
     d.checks = d.checks && typeof d.checks === 'object' ? d.checks : {};
     for (const g of d.goals) { if (g.saved == null || g.saved === '') g.saved = 0; if (!g.kind) g.kind = 'savings'; }
     for (const x of d.debts) if (x.startBalance == null) x.startBalance = x.balance;
+    if (!d.settings.payPromptFrom) d.settings.payPromptFrom = P.todayStr();
     return d;
   }
   App.normalize = normalize;
@@ -34,7 +35,7 @@
     const id = U.uid;
     return normalize({
       sample: true,
-      settings: { startingBalance: 250, debtExtra: 100 },
+      settings: { bankBalance: 1450, bankDate: P.todayStr(), debtExtra: 100, payPromptFrom: P.fromDay(t + 1) },
       incomes: [{ id: id(), name: 'Main job', amount: 2100, schedType: 'everyNWeeks', every: 2, anchor: P.fromDay(fri), weekend: 'before' }],
       expenses: [
         { id: id(), name: 'Rent', amount: 1400, category: 'Housing', schedType: 'monthly', day: 1, flexMode: 'exact', split: true },
@@ -298,7 +299,7 @@
   App.adjustGoal = function (g) {
     U.formSheet({
       title: `Update ${g.name}`, saveText: 'Save balance', 
-      fields: [{ k: 'saved', label: 'Current balance', type: 'money', big: true, autofocus: true }], values: { saved: g.saved },
+      fields: [{ k: 'saved', label: 'How much is saved so far?', type: 'money', big: true, autofocus: true }], values: { saved: g.saved },
       onSave: (v) => { g.saved = +v.saved || 0; App.commit(); U.toast('Balance updated'); },
     });
   };
@@ -363,12 +364,67 @@
     });
   };
 
+  /** Update the bank balance; the plan restarts from it. */
+  App.editBank = function () {
+    const st = App.data.settings;
+    U.formSheet({
+      title: 'Bank balance', saveText: 'Update',
+      fields: [{ k: 'bankBalance', label: 'How much is in your bank account right now?', type: 'money', big: true, autofocus: true, required: true,
+        help: 'The account your pay goes into. The plan starts from this amount, so it knows exactly where you stand.' }],
+      values: { bankBalance: st.bankBalance },
+      onSave: (v) => { st.bankBalance = +v.bankBalance || 0; st.bankDate = App.today; delete App.data.sample; App.commit(); U.toast('Bank balance updated'); },
+    });
+  };
+
+  /** On or after payday, ask once what actually arrived. */
+  App.checkPayday = function () {
+    const d = App.data, st = d.settings;
+    if (d.sample || !d.incomes.length || App.paydayAsked) return;
+    const from = st.payPromptFrom > P.fromDay(P.toDay(App.today) - 21) ? st.payPromptFrom : P.fromDay(P.toDay(App.today) - 21);
+    let best = null;
+    for (const inc of d.incomes) {
+      let dates = [];
+      try { dates = P.nextDates(inc, from, 6, inc.weekend); } catch { /* ignore */ }
+      for (const day of dates) {
+        if (day > App.today || day < from) continue;
+        const logged = d.paydayEntries.some((e) => e.incomeId === inc.id && Math.abs(U.daysBetween(e.date, day)) <= 4);
+        const skipped = (st.paySkipped || []).includes(`${inc.id}|${day}`);
+        if (!logged && !skipped && (!best || day > best.day)) best = { inc, day };
+      }
+    }
+    if (!best) return;
+    App.paydayAsked = true;
+    const { inc, day } = best;
+    const s = U.formSheet({
+      title: '💰 Payday!', saveText: 'Save',
+      intro: `${esc(inc.name)} · ${fdate(day, { weekday: true })}`,
+      fields: [
+        { k: 'amount', label: 'How much did you take home?', type: 'money', big: true, autofocus: true, required: true },
+        { k: 'bank', label: 'Bank balance now (optional)', type: 'money', help: 'Keeps the plan in line with your real account.' },
+      ],
+      values: { amount: inc.amount, bank: '' },
+      onSave: (v) => {
+        d.paydayEntries.push({ id: U.uid(), incomeId: inc.id, date: day, amount: +v.amount });
+        if (v.bank !== '' && v.bank != null && !isNaN(+v.bank) && +v.bank >= 0 && String(v.bank).trim() !== '') { st.bankBalance = +v.bank; st.bankDate = App.today; }
+        App.commit();
+        U.toast(`${money(v.amount)} logged`);
+      },
+    });
+    if (s && s.foot) {
+      const skip = document.createElement('button');
+      skip.className = 'btn ghost'; skip.textContent = 'Didn’t get paid';
+      skip.onclick = () => { st.paySkipped = [...(st.paySkipped || []), `${inc.id}|${day}`].slice(-20); App.save(); s.close(); };
+      s.foot.firstElementChild.replaceWith(skip);
+      const c = s.foot.querySelector('[data-cancel]'); if (c) c.textContent = 'Later';
+    }
+  };
+
   App.quickAdd = function () {
     const s = U.sheet({
       title: 'Add',
       body: `<div class="tiles">
         ${[['spend', 'wallet', 'Spending'], ['bill', 'receipt', 'Bill'], ['goal', 'target', 'Goal'], ['income', 'cash', 'Income'],
-          ['debt', 'card', 'Debt'], ['payday', 'check', 'Payday'], ['afford', 'calc', 'Can I afford it?'], ['import', 'upload', 'Bank CSV']]
+          ['debt', 'card', 'Debt'], ['payday', 'check', 'Payday'], ['bank', 'piggy', 'Bank balance'], ['afford', 'calc', 'Can I afford it?'], ['import', 'upload', 'Bank CSV']]
           .map(([k, ic, t]) => `<button class="tile compact" data-k="${k}"><span class="avatar sm accent">${icon(ic, 18)}</span><strong>${t}</strong></button>`).join('')}
       </div>`,
     });
@@ -376,7 +432,7 @@
       b.onclick = () => {
         s.close();
         ({ spend: () => App.editSpending(), bill: () => App.editBill(), goal: () => App.editGoal(), income: () => App.editIncome(), debt: () => App.editDebt(),
-          payday: () => App.editPayday(), afford: () => App.go('insights', { afford: true }), import: () => App.importCSV() })[b.dataset.k]();
+          payday: () => App.editPayday(), bank: () => App.editBank(), afford: () => App.go('insights', { afford: true }), import: () => App.importCSV() })[b.dataset.k]();
       };
     });
   };
@@ -474,9 +530,9 @@
           preview: (v) => (v.amount > 0 ? `Next paydays: <b>${nextList(v, v.weekend)}</b>` : ''),
         });
       } else if (st.step === 2) {
-        s.setTitle('Money on hand');
+        s.setTitle('Where you stand');
         host.innerHTML = steps() + '<div data-f></div>';
-        incomeForm = U.form($('[data-f]', host), [{ k: 'balance', label: 'Spare cash in your account (optional)', type: 'money', big: true, autofocus: true, help: 'Money not already meant for a bill. It’s added to this pay period.' }], { balance: st.balance });
+        incomeForm = U.form($('[data-f]', host), [{ k: 'balance', label: 'How much is in your bank account right now?', type: 'money', big: true, autofocus: true, help: 'The account your pay goes into. If you were paid today and it has arrived, include it.' }], { balance: st.balance });
       } else if (st.step === 3) {
         s.setTitle('Your bills');
         host.innerHTML = `${steps()}<p class="muted">Tap to add, then set amount and due day.</p>
@@ -521,7 +577,8 @@
       st.step++; paint();
     }
     function finish() {
-      const d = normalize({ settings: { ...App.data.settings, startingBalance: +st.balance || 0 } });
+      const hasBank = st.balance !== '' && st.balance != null && !isNaN(+st.balance);
+      const d = normalize({ settings: { ...App.data.settings, startingBalance: 0, bankBalance: hasBank ? +st.balance : '', bankDate: hasBank ? App.today : '', payPromptFrom: P.fromDay(P.toDay(App.today) + 1) } });
       d.incomes.push({ id: U.uid(), ...st.income });
       for (const b of st.bills.filter((x) => x.name && x.amount > 0)) {
         d.expenses.push({ id: U.uid(), name: b.name, amount: b.amount, category: b.category, schedType: b.schedType, day: b.day, anchor: App.today, flexMode: 'exact', split: b.split });
@@ -644,11 +701,13 @@
     window.addEventListener('hashchange', App.render);
     App.render();
     if (App.firstRun) App.onboarding();
+    else setTimeout(App.checkPayday, 400);
     App.save();
     if (STANDALONE && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     let rt;
     window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if (['home', 'plan', 'debts', 'goals'].includes(App.route)) App.render(); }, 200); });
     // keep "today" fresh if the app stays open overnight
-    setInterval(() => { if (P.todayStr() !== App.today) { App.recompute(); App.render(); } }, 60000);
+    setInterval(() => { if (P.todayStr() !== App.today) { App.recompute(); App.render(); App.paydayAsked = false; App.checkPayday(); } }, 60000);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && P.todayStr() !== App.today) { App.recompute(); App.render(); App.paydayAsked = false; App.checkPayday(); } });
   };
 })();

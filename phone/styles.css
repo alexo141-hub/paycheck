@@ -462,3 +462,30 @@ details summary { cursor: pointer; font-weight: 600; }
 .info-body p { margin: 0 0 10px; }
 .tile.compact { flex-direction: row; align-items: center; gap: 10px; padding: 12px; }
 .tile.compact strong { font-size: 14px; }
+
+/* hero link, editable rows */
+.link-btn { background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: rgba(255,255,255,.5); }
+.row-actions { display: flex; gap: 2px; margin-left: 4px; }
+.icon-btn.sm { width: 32px; height: 32px; }
+.icon-btn.danger:hover { color: var(--critical); }
+
+/* horizontal paycheck bars */
+.pbars { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+.pb-row { display: grid; grid-template-columns: 62px 1fr 82px; align-items: center; gap: 12px; padding: 8px 6px; border: 0; background: none; border-radius: 10px; cursor: pointer; font: inherit; color: inherit; text-align: left; }
+.pb-row:hover { background: var(--surface-2); }
+.pb-date { font-size: 13px; font-weight: 600; color: var(--text-2); display: flex; flex-direction: column; line-height: 1.2; }
+.pb-date small { color: var(--accent); font-weight: 700; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+.pb-track .split-bar { height: 18px; border-radius: 6px; background: transparent; }
+.pb-free { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; display: flex; flex-direction: column; line-height: 1.2; }
+.pb-free small { font-size: 11px; font-weight: 500; color: var(--text-3); }
+
+/* plan receipt */
+.receipt { display: flex; flex-direction: column; gap: 2px; }
+.r-line { display: flex; justify-content: space-between; align-items: center; padding: 7px 0; font-size: 15px; }
+.r-line span:first-child { display: inline-flex; align-items: center; gap: 8px; }
+.r-total { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; padding: 12px 14px; border-radius: 12px; background: var(--surface-2); font-weight: 700; font-size: 17px; }
+.r-total .num { font-size: 22px; }
+
+/* goals growth details */
+details.growth summary { cursor: pointer; font-weight: 650; display: flex; align-items: center; gap: 8px; list-style: none; }
+details.growth summary::-webkit-details-marker { display: none; }

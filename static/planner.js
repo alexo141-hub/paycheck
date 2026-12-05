@@ -150,7 +150,12 @@
 
     const today = toDay(opts.today || todayStr());
     // Default start: the most recent payday (so the current pay period is planned in full).
+    // A bank balance entered recently anchors the plan: it is everything you have on that day,
+    // including paychecks already received, so the plan starts there.
+    const bankDay = st.bankDate ? toDay(st.bankDate) : null;
+    const useBank = bankDay != null && st.bankBalance !== '' && st.bankBalance != null && !isNaN(+st.bankBalance) && bankDay <= today && bankDay > today - 62;
     let start = toDay(st.startDate);
+    if (start == null && useBank) start = bankDay;
     if (start == null) {
       start = today;
       let last = null;
@@ -173,14 +178,14 @@
     for (const inc of incomes) {
       for (const raw of occurrences(inc, start - 5, lookAhead)) {
         const d = shiftWeekend(raw, inc.weekend);
-        if (d >= start && d <= lookAhead) {
+        if (d >= start && d <= lookAhead && !(useBank && d <= bankDay)) {
           pcs.push({ day: d, amount: num(inc.amount), name: inc.name || 'Paycheck', incomeId: inc.id, actual: false });
         }
       }
     }
     for (const e of entries) {
       const d = toDay(e.date);
-      if (d == null || d < start || d > lookAhead) continue;
+      if (d == null || d < start || d > lookAhead || (useBank && d <= bankDay)) continue;
       const match = e.incomeId && pcs.find((p) => p.incomeId === e.incomeId && !p.actual && Math.abs(p.day - d) <= 4);
       if (match) { match.day = d; match.amount = num(e.amount); match.actual = true; }
       else pcs.push({ day: d, amount: num(e.amount), name: e.note || 'Extra income', incomeId: e.incomeId || null, actual: true });
@@ -189,10 +194,10 @@
 
     // --- pay periods (one per distinct payday; plus a "current balance" period if needed) ---
     const periods = [];
-    const startBal = num(st.startingBalance);
+    const startBal = useBank ? num(st.bankBalance) : num(st.startingBalance);
     const inHorizon = pcs.filter((p) => p.day < end);
     if (!inHorizon.length || inHorizon[0].day > start) {
-      periods.push({ day: start, sources: [{ name: 'Current balance', amount: startBal, actual: true }], isPay: false });
+      periods.push({ day: start, sources: [{ name: 'Current balance', amount: startBal, actual: true }], isPay: false, bank: useBank });
     }
     for (const p of inHorizon) {
       let per = periods.length && periods[periods.length - 1].day === p.day ? periods[periods.length - 1] : null;
@@ -279,6 +284,9 @@
       }
       for (const m of months) {
         if (monthKey(m) > lastMonth) continue;
+        // starting mid-month from a bank balance: only the rest of this month still needs funding
+        const frac = useBank && mode !== 'target' && m === months[0] ? (monthEnd(start) - start + 1) / (monthEnd(start) - monthStart(start) + 1) : 1;
+        const mAmt = frac === 1 ? monthly : Math.round(monthly * frac / (unit || 1)) * (unit || 1);
         const cands = payIdx.filter((i) => monthKey(periods[i].day) === monthKey(m));
         if (!cands.length) {
           if (monthEnd(m) >= end) continue; // partial month at the end of the plan window
@@ -286,16 +294,16 @@
           continue;
         }
         const strat = g.strategy || 'auto';
-        if (strat === 'auto') { autoTasks.push({ goal: g, amount: monthly, cands, month: m }); continue; }
+        if (strat === 'auto') { autoTasks.push({ goal: g, amount: mAmt, cands, month: m }); continue; }
         let split;
-        if (strat === 'even') split = cands.map(() => monthly / cands.length);
+        if (strat === 'even') split = cands.map(() => mAmt / cands.length);
         else {
           let pick = cands[0];
           if (strat === 'last') pick = cands[cands.length - 1];
           if (strat === 'largest') pick = cands.reduce((a, b) => (periods[b].payIncome > periods[a].payIncome ? b : a));
-          split = cands.map((c) => (c === pick ? monthly : 0));
+          split = cands.map((c) => (c === pick ? mAmt : 0));
         }
-        roundSplit(split, round2(monthly), unit).forEach((v, k) => v && fixedGoal.push({ p: cands[k], goal: g, amount: v }));
+        roundSplit(split, round2(mAmt), unit).forEach((v, k) => v && fixedGoal.push({ p: cands[k], goal: g, amount: v }));
       }
     }
 
@@ -364,7 +372,7 @@
 
     // --- assemble output ---
     const out = periods.map((p) => ({
-      date: fromDay(p.day), endDate: fromDay(p.endDay - 1), days: p.days, isPay: p.isPay,
+      date: fromDay(p.day), endDate: fromDay(p.endDay - 1), days: p.days, isPay: p.isPay, bank: !!p.bank,
       income: p.income, sources: p.sources, bills: [], goals: [], billsTotal: 0, savingsTotal: 0, investingTotal: 0, debtTotal: 0,
     }));
     const billPieces = [
@@ -423,7 +431,7 @@
     const baseTight = { date: fromDay(periods[baseTightIdx].day), free: round2(baseline.free[baseTightIdx]), perDay: baseline.perDay[baseTightIdx] };
 
     for (const p of out) {
-      if (p.free < 0) warnings.push({ level: 'critical', text: `Paycheck of ${new Date(p.date + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })} is short by ${money(-p.free)}. Lower a goal or make a bill flexible.` });
+      if (p.free < 0) warnings.push({ level: 'critical', text: `${p.isPay ? 'Paycheck of' : 'Money on'} ${new Date(p.date + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })} is short by ${money(-p.free)}. Lower a goal or make a bill flexible.` });
     }
     if (totals.free < 0) warnings.push({ level: 'critical', text: `Plan spends ${money(-totals.free)} more than you earn.` });
 
