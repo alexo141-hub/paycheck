@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Paycheck Planner</title>
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Paychecks">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#191919" media="(prefers-color-scheme: dark)">
+  <link rel="apple-touch-icon" href="icon-180.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <h1>Paycheck Planner</h1>
+      <span id="range" class="muted"></span>
+    </div>
+    <nav id="tabs" role="tablist">
+      <button data-tab="dashboard" class="active">Dashboard</button>
+      <button data-tab="income">Income</button>
+      <button data-tab="bills">Bills</button>
+      <button data-tab="goals">Goals</button>
+      <button data-tab="ai">Ask AI</button>
+      <button data-tab="settings">Settings</button>
+    </nav>
+    <span id="saveState" class="muted small"></span>
+  </header>
+
+  <main>
+    <section id="tab-dashboard" class="tab active"></section>
+    <section id="tab-income" class="tab"></section>
+    <section id="tab-bills" class="tab"></section>
+    <section id="tab-goals" class="tab"></section>
+    <section id="tab-ai" class="tab"></section>
+    <section id="tab-settings" class="tab"></section>
+  </main>
+
+  <script src="planner.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
