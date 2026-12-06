@@ -562,6 +562,7 @@
 
   // ---------- files ----------
   async function shareOrDownload(name, text, type) {
+    if (App.isNative() && App.nativeInbox) { try { await App.nativeInbox.shareFile({ name, text }); return; } catch (err) { /* fall through */ } }
     try {
       const file = new File([text], name, { type });
       if (matchMedia('(pointer: coarse)').matches && navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: name }); return; }
@@ -824,6 +825,7 @@
     else App.render();
   };
   App.render = function () {
+    if (takeLogLink()) return;
     let r = (location.hash.replace(/^#\/?/, '') || 'home').split('?')[0];
     if (ALIAS[r]) { App[ALIAS[r][1]] = ALIAS[r][2]; r = ALIAS[r][0]; }
     App.route = App.views[r] ? r : 'home';
@@ -846,6 +848,117 @@
     return `${h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'}${n}`;
   }
 
+  // ---------- auto-logging Apple Pay purchases (Shortcuts "Transaction" automation) ----------
+  const MERCHANT_HINTS = [
+    [/uber ?eats|doordash|grubhub|deliveroo|starbucks|dunkin|coffee|caf[eé]|restaurant|pizza|burger|mcdonald|chipotle|taco|sushi|grill|kitchen|diner|bakery|subway|wendy|kfc|chick|panera|\bbar\b|pub\b/i, 'Dining'],
+    [/grocer|supermarket|market|whole foods|trader joe|safeway|kroger|aldi|lidl|publix|wegmans|\bheb\b|food lion|sprouts|albertsons/i, 'Groceries'],
+    [/\buber\b|lyft|shell|chevron|exxon|mobil|\bbp\b|\bgas\b|fuel|parking|transit|metro|toll|citgo|valero|76\b/i, 'Transport'],
+    [/pharm|cvs|walgreens|rite aid|clinic|dental|doctor|hospital|optical/i, 'Health'],
+    [/cinema|movie|theat|steam|playstation|xbox|nintendo|ticket|bowling|museum|concert/i, 'Fun'],
+    [/hotel|airbnb|airline|airways|\bdelta\b|united|southwest|jetblue|expedia/i, 'Travel'],
+    [/salon|barber|\bspa\b|nails|sephora|ulta/i, 'Personal care'],
+    [/\bpet|petco|petsmart|\bvet\b/i, 'Pets'],
+    [/amazon|best buy|apple|nike|zara|h&m|target|walmart|costco|ikea|mall|store|shop/i, 'Shopping'],
+  ];
+  const normMerchant = (m) => String(m || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  /** "$1,234.56", "1.234,56 €", "4,75" → number. */
+  App.parseAmount = function (v) {
+    if (typeof v === 'number') return Math.abs(v);
+    let s = String(v == null ? '' : v).replace(/[^\d.,]/g, '');
+    const lc = s.lastIndexOf(','), ld = s.lastIndexOf('.');
+    if (lc > -1 && ld > -1) s = lc > ld ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, '');
+    else if (lc > -1) s = /,\d{1,2}$/.test(s) ? s.replace(/,(?=\d{1,2}$)/, '.').replace(/,/g, '') : s.replace(/,/g, '');
+    const n = parseFloat(s);
+    return isNaN(n) ? NaN : n;
+  };
+  /** Category for a merchant: whatever you used last time at that merchant, else a keyword guess. */
+  App.guessCategory = function (merchant) {
+    const key = normMerchant(merchant);
+    if (key) {
+      const past = App.data.transactions.filter((t) => t.category && normMerchant(t.note) === key).sort((a, b) => b.date.localeCompare(a.date))[0];
+      if (past) return past.category;
+      for (const [re, cat] of MERCHANT_HINTS) if (re.test(merchant)) return cat;
+    }
+    return 'Other';
+  };
+  /** Add one incoming purchase; returns the new transaction, or null if it's invalid or already logged. */
+  App.ingestPurchase = function (p) {
+    const amount = Math.round(App.parseAmount(p.amount) * 100) / 100;
+    if (!(amount > 0)) return null;
+    const seen = (App.data.autoSeen = Array.isArray(App.data.autoSeen) ? App.data.autoSeen : []);
+    if (p.id) { if (seen.includes(String(p.id))) return null; seen.push(String(p.id)); if (seen.length > 300) seen.splice(0, seen.length - 300); }
+    const merchant = String(p.merchant || '').trim().slice(0, 80) || 'Apple Pay';
+    let date = App.today;
+    if (p.ts) { const d = new Date(+p.ts); if (!isNaN(d)) date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
+    const t = { id: U.uid(), date, amount, category: App.guessCategory(merchant), note: merchant, auto: true };
+    if (p.card) t.card = String(p.card).slice(0, 40);
+    App.data.transactions.push(t);
+    return t;
+  };
+  App.receivePurchases = function (list) {
+    if (App.firstRun && !App.data.incomes.length) return 0;
+    const added = (list || []).map((p) => App.ingestPurchase(p)).filter(Boolean);
+    if (!added.length) return 0;
+    if (App.data.sample) delete App.data.sample;
+    App.commit();
+    const t = added[added.length - 1];
+    U.toast(added.length === 1 ? `Logged ${money(t.amount)} · ${t.note} (${t.category})` : `Logged ${added.length} Apple Pay purchases`,
+      added.length === 1 ? { action: 'Edit', onAction: () => App.editSpending(App.data.transactions.find((x) => x.id === t.id)) } : {});
+    return added.length;
+  };
+  /** Web fallback: a Shortcut opens …/#log?amount=4.75&merchant=Starbucks */
+  function takeLogLink() {
+    if (!/^#\/?log\?/.test(location.hash)) return false;
+    const q = new URLSearchParams(location.hash.split('?').slice(1).join('?'));
+    history.replaceState(null, '', location.pathname + location.search + '#/spending');
+    if (!App.receivePurchases([{ amount: q.get('amount'), merchant: q.get('merchant'), card: q.get('card'), id: q.get('id') }])) App.render();
+    return true;
+  }
+  /** Native app: purchases logged by the "Log Purchase" Shortcuts action wait in a queue until the app opens. */
+  App.isNative = () => !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+  function nativeInbox() {
+    if (!App.isNative()) return;
+    const C = window.Capacitor;
+    const inbox = (C.registerPlugin && C.registerPlugin('PurchaseInbox')) || (C.Plugins && C.Plugins.PurchaseInbox);
+    if (!inbox) return;
+    App.nativeInbox = inbox;
+    let busy = false;
+    const drain = async () => {
+      if (busy) return; busy = true;
+      try {
+        const r = await inbox.pending();
+        const items = (r && r.items) || [];
+        if (items.length) { App.receivePurchases(items); await inbox.ack({ ids: items.map((i) => i.id) }); }
+      } catch (e) { /* plugin missing or not ready */ } finally { busy = false; }
+    };
+    App.drainInbox = drain;
+    drain();
+    try { inbox.addListener('purchase', drain); } catch (e) {}
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') drain(); });
+  }
+
+  App.autoLogHelp = function () {
+    const native = App.isNative();
+    const site = location.origin + location.pathname;
+    const steps = native ? `
+      <ol class="steps">
+        <li>Open <b>Shortcuts</b> → <b>Automation</b> → <b>+</b> → <b>Transaction</b>.</li>
+        <li>Pick your cards, keep <b>When I Tap</b>, choose <b>Run Immediately</b>, tap <b>Next</b>.</li>
+        <li>Tap <b>New Blank Automation</b> → <b>Add Action</b> → search <b>Log Purchase</b> (Paycheck Planner).</li>
+        <li>Tap each field and pick the matching value from the trigger: <b>Amount</b>, <b>Merchant</b>, <b>Card or Pass</b>.</li>
+        <li>Done. Purchases appear here the next time you open the app.</li>
+      </ol>` : `
+      <ol class="steps">
+        <li>Open <b>Shortcuts</b> → <b>Automation</b> → <b>+</b> → <b>Transaction</b>. Pick your cards, choose <b>Run Immediately</b>.</li>
+        <li>Add <b>URL Encode</b> with <b>Merchant</b>.</li>
+        <li>Add <b>Text</b>:<br><code class="sel">${esc(site)}#log?amount=<i>Amount</i>&amp;merchant=<i>URL Encoded Text</i></code></li>
+        <li>Add <b>Open URLs</b> with that Text.</li>
+      </ol>
+      <p class="small muted">The link opens in Safari, so use the app from Safari (not the Home Screen icon), because iPhone keeps their data separate. The native app avoids this.</p>`;
+    U.sheet({ title: 'Auto-log Apple Pay', body: `${steps}
+      <p class="small muted">Works for Apple Pay taps only (not swiped cards or online orders). Categories follow what you picked last time at that merchant. Every auto-logged purchase gets an <span class="chip auto">Apple Pay</span> tag and can be edited or deleted.</p>` });
+  };
+
   App.start = async function () {
     buildShell();
     await App.load();
@@ -854,6 +967,7 @@
     App.render();
     if (App.firstRun) App.onboarding();
     else setTimeout(App.checkPayday, 400);
+    nativeInbox();
     App.save();
     if (STANDALONE && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     let rt;

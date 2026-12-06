@@ -575,3 +575,7 @@ details.m-row[open] summary span:first-child::after { transform: rotate(90deg); 
 .pace { position: relative; }
 .pace-dot { position: absolute; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); border: 2px solid var(--surface); transform: translate(-50%, -50%); box-shadow: 0 0 0 2px var(--accent); }
 .pace-dot.over { background: var(--critical); box-shadow: 0 0 0 2px var(--critical); }
+.chip.auto { background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); }
+ol.steps { padding-left: 20px; margin: 0 0 12px; display: grid; gap: 8px; line-height: 1.45; }
+code.sel { display: block; margin-top: 6px; padding: 8px 10px; background: var(--surface-2); border-radius: 8px; font-size: 12.5px; word-break: break-all; user-select: all; -webkit-user-select: all; }
+#autoLog h2 { display: flex; align-items: center; gap: 8px; }

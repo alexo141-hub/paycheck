@@ -21,6 +21,7 @@ It can also use a **local AI** (through [Ollama](https://ollama.com)) to explain
 - **Recurring detection.** When you import a CSV, it spots repeating charges and offers to turn them into bills.
 - **Reports.** Last month in review, money in vs out for six months, projections, health and tools.
 - **Bills & income** in one place, with a "this month" paid vs. upcoming summary.
+- **Auto-log Apple Pay** purchases through a Shortcuts automation (native app, or a Safari link).
 - **Guided setup.** A short first-run wizard covers your pay, current balance, common bills and goals. You can also explore with sample data first.
 - **Home.** Shows how much is **left until payday** (and what's safe to spend today), a to-do checklist, this paycheck's purchases (edit or delete any of them), where each paycheck goes, upcoming bills, health and goals.
 - **Starts from your real bank balance.** Setup asks what's in your account. Update it any time (Pay plan → Starting point) and the plan restarts from there.
@@ -83,6 +84,16 @@ The `phone/` folder is a standalone version that runs entirely on your iPhone.
 Your data stays on the phone, it works offline, and it has optional on-device AI.
 It needs to be put on a free HTTPS host once (GitHub Pages). See **`phone/README.md`** for the steps.
 After you edit files in `static/`, run `python3 build_phone.py` to copy the changes into `phone/`.
+
+## Native iPhone app (auto-log Apple Pay)
+
+`ios-app/` packages the phone version as a real iPhone app that you install from your Mac with
+Xcode and a free Apple ID. It adds a **Log Purchase** Shortcuts action: pair it with a Wallet
+"Transaction" automation and every Apple Pay tap is logged automatically. Step-by-step guide:
+[ios-app/README.md](ios-app/README.md).
+
+The web version can do it too, with a link (Settings → Auto-log Apple Pay), but only when you use
+it from Safari rather than the Home Screen icon, because iPhone keeps their data separate.
 
 ## Optional: local AI
 

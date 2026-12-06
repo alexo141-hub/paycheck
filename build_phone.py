@@ -14,7 +14,7 @@ html = html.replace('<script src="planner.js"></script>',
                     '<script>window.PP_STANDALONE = true;</script>\n  <script src="planner.js"></script>')
 html = html.replace('<script>App.start();</script>',
                     '<script src="phone-ai.js"></script>\n  <script>App.start();</script>\n'
-                    '  <script>if (\'serviceWorker\' in navigator) navigator.serviceWorker.register(\'sw.js\');</script>')
+                    '  <script>if (\'serviceWorker\' in navigator && /^https?:/.test(location.protocol) && !(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform())) navigator.serviceWorker.register(\'sw.js\');</script>')
 assert "PP_STANDALONE" in html
 open(os.path.join(DST, "index.html"), "w", encoding="utf-8").write(html)
 

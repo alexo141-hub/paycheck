@@ -1,0 +1,17 @@
+{
+  "name": "paycheck-planner-ios",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Native iPhone wrapper for Paycheck Planner (phone version) with Apple Pay auto-logging.",
+  "scripts": {
+    "sync": "node copy-web.js && npx cap sync ios",
+    "open": "npx cap open ios"
+  },
+  "dependencies": {
+    "@capacitor/core": "^8.3.8",
+    "@capacitor/ios": "^8.3.8"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.3.8"
+  }
+}

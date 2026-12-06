@@ -24,6 +24,6 @@
   <script src="app-views.js"></script>
   <script src="phone-ai.js"></script>
   <script>App.start();</script>
-  <script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');</script>
+  <script>if ('serviceWorker' in navigator && /^https?:/.test(location.protocol) && !(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform())) navigator.serviceWorker.register('sw.js');</script>
 </body>
 </html>

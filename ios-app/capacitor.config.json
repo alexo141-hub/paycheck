@@ -1,0 +1,9 @@
+{
+  "appId": "com.example.paycheckplanner",
+  "appName": "Paycheck Planner",
+  "webDir": "www",
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#f3f4f7"
+  }
+}

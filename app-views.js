@@ -105,7 +105,7 @@
     });
   }
   function spendRow(t) {
-    return `<div class="item" data-t="${t.id}"><span class="avatar sm">${F.emojiFor(t.category)}</span><div class="main-col"><div class="title">${esc(t.note || t.category)}</div><div class="meta">${U.relDay(t.date, App.today) === fdate(t.date) ? fdate(t.date, { weekday: true }) : U.relDay(t.date, App.today)} · ${esc(t.category)}${t.exclude ? ' · <span class="chip">not counted</span>' : ''}</div></div>
+    return `<div class="item" data-t="${t.id}"><span class="avatar sm">${F.emojiFor(t.category)}</span><div class="main-col"><div class="title">${esc(t.note || t.category)}</div><div class="meta">${U.relDay(t.date, App.today) === fdate(t.date) ? fdate(t.date, { weekday: true }) : U.relDay(t.date, App.today)} · ${esc(t.category)}${t.exclude ? ' · <span class="chip">not counted</span>' : ''}${t.auto ? ' · <span class="chip auto">Apple Pay</span>' : ''}</div></div>
       <div class="amt">-${money(t.amount)}</div>
       <div class="row-actions"><button class="icon-btn sm" data-edit-t="${t.id}" aria-label="Edit">${icon('edit', 16)}</button><button class="icon-btn sm danger" data-del-t="${t.id}" aria-label="Delete">${icon('trash', 16)}</button></div></div>`;
   }
@@ -896,6 +896,9 @@
         <div id="sPlan"></div></section>
       ${App.STANDALONE ? '' : `<section class="card"><h2 style="margin-bottom:14px">AI (Ollama)</h2><div id="sAI"></div></section>
       <section class="card" id="phoneCard"><h2>iPhone</h2><p class="muted small">…</p></section>`}
+      ${App.STANDALONE ? `<section class="card" id="autoLog"><h2 style="margin-bottom:6px">${icon('card', 18)} Auto-log Apple Pay</h2>
+        <p class="small muted" style="margin-bottom:10px">Every Apple Pay tap is logged for you. ${App.data.transactions.some((t) => t.auto) ? `<b>${App.data.transactions.filter((t) => t.auto).length} logged so far.</b>` : ''}</p>
+        <button class="btn" id="autoHow">${icon('info', 18)} How to set it up</button></section>` : ''}
       <section class="card"><h2 style="margin-bottom:8px">Your data</h2>
         <p class="small muted">${App.STANDALONE ? 'Stored only on this device. Back up now and then.' : 'Stored on this computer.'}</p>
         <div class="stack" style="gap:8px">
@@ -941,6 +944,7 @@
       }).catch(() => {});
     }
     $('#bankS').onclick = App.editBank;
+    if ($('#autoHow')) $('#autoHow').onclick = App.autoLogHelp;
     $('#exp').onclick = App.exportBackup;
     $('#imp').onclick = App.importBackup;
     $('#ics').onclick = App.exportICS;
