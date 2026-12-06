@@ -21,6 +21,7 @@
     d.settings = Object.assign({}, DEFAULT_SETTINGS, d.settings || {});
     for (const k of ['incomes', 'paydayEntries', 'expenses', 'goals', 'debts', 'transactions']) d[k] = Array.isArray(d[k]) ? d[k] : [];
     d.checks = d.checks && typeof d.checks === 'object' ? d.checks : {};
+    d.budgets = d.budgets && typeof d.budgets === 'object' ? d.budgets : {};
     for (const g of d.goals) { if (g.saved == null || g.saved === '') g.saved = 0; if (!g.kind) g.kind = 'savings'; }
     for (const x of d.debts) if (x.startBalance == null) x.startBalance = x.balance;
     if (!d.settings.payPromptFrom) d.settings.payPromptFrom = P.todayStr();
@@ -55,6 +56,7 @@
         { id: id(), name: 'Credit card', balance: 2400, startBalance: 3100, apr: 22.9, minPayment: 75, dueDay: 25 },
         { id: id(), name: 'Car loan', balance: 7800, startBalance: 12000, apr: 6.5, minPayment: 260, dueDay: 15 },
       ],
+      budgets: { Dining: 200, Shopping: 150, Fun: 100 },
       transactions: [
         { id: id(), date: ds(0), amount: 24.5, category: 'Dining', note: 'Lunch with Sam' },
         { id: id(), date: ds(-1), amount: 42.1, category: 'Transport', note: 'Gas' },
@@ -138,6 +140,66 @@
     return items;
   };
   App.isDone = (key) => !!App.data.checks[key];
+
+  // ---------- month view ----------
+  const mKey = (d) => d.slice(0, 7);
+  App.paydaysIn = function (inc, month) {
+    try { return P.nextDates(inc, month + '-01', 8, inc.weekend).filter((d) => mKey(d) === month); } catch { return []; }
+  };
+  App.typical = (inc) => P.typicalPay(inc, App.data.paydayEntries, P.toDay(App.today));
+  /** How much a goal takes in a given month (what you set, not how it is split across paychecks). */
+  App.goalMonthly = function (g, month) {
+    const pays = App.data.incomes.flatMap((inc) => App.paydaysIn(inc, month).map(() => App.typical(inc).amount));
+    if (g.mode === 'perPaycheck') return +g.amount * pays.length;
+    if (g.mode === 'percent') return pays.reduce((s, v) => s + v, 0) * (+g.amount || 0) / 100;
+    if (g.mode === 'target') {
+      if (!g.targetDate || mKey(g.targetDate) < month) return 0;
+      const [y1, m1] = month.split('-').map(Number), [y2, m2] = g.targetDate.split('-').map(Number);
+      const n = (y2 - y1) * 12 + (m2 - m1) + 1;
+      const tot = (App.plan.periods.filter((p) => mKey(p.date) === month).flatMap((p) => p.goals).filter((x) => x.id === g.id).reduce((s, x) => s + x.amount, 0));
+      return tot || Math.max(0, (+g.amount || 0) - (+g.saved || 0)) / Math.max(1, n);
+    }
+    return +g.amount || 0;
+  };
+  /** Everything expected in a calendar month: income, bills, goals, spending and budgets. */
+  App.monthOutlook = function (month = mKey(App.today)) {
+    const d = App.data;
+    const a = P.toDay(month + '-01'), b = P.toDay(month + '-' + String(P.daysInMonth(+month.slice(0, 4), +month.slice(5, 7))).padStart(2, '0'));
+    const bills = [];
+    for (const e of d.expenses) for (const day of P.occurrences(e, a, b)) if (day >= a && day <= b) bills.push({ name: e.name, amount: +e.amount || 0, date: P.fromDay(day), category: e.category || 'Other' });
+    for (const x of d.debts) if (+x.balance > 0 && +x.minPayment > 0) { const day = Math.min(+x.dueDay || 1, b - a + 1); bills.push({ name: x.name, amount: Math.min(+x.minPayment, +x.balance), date: P.fromDay(a + day - 1), category: 'Debt' }); }
+    bills.sort((x, y) => x.date.localeCompare(y.date));
+    const goals = d.goals.map((g) => ({ name: g.name, kind: g.kind, g, amount: App.goalMonthly(g, month) })).filter((g) => g.amount > 0.5);
+    if (+d.settings.debtExtra > 0 && d.debts.some((x) => +x.balance > 0)) goals.push({ name: 'Extra debt payment', kind: 'debt', amount: +d.settings.debtExtra });
+    const income = d.incomes.reduce((s, inc) => s + App.paydaysIn(inc, month).length * App.typical(inc).amount, 0);
+    const spentList = d.transactions.filter((t) => mKey(t.date) === month);
+    const spent = spentList.reduce((s, t) => s + (+t.amount || 0), 0);
+    const byCat = {};
+    for (const t of spentList) byCat[t.category || 'Other'] = (byCat[t.category || 'Other'] || 0) + +t.amount;
+    const billsTotal = bills.reduce((s, x) => s + x.amount, 0), goalsTotal = goals.reduce((s, x) => s + x.amount, 0);
+    const stillDue = bills.filter((x) => x.date >= App.today).reduce((s, x) => s + x.amount, 0);
+    return { month, bills, goals, income, spent, byCat, billsTotal, goalsTotal, total: billsTotal + goalsTotal, stillDue };
+  };
+  /** Total planned for a goal in the month of a pay period (for "x of y this month"). */
+  App.goalMonthPlanned = function (goalId, month) {
+    return App.plan.periods.filter((p) => mKey(p.date) === month).flatMap((p) => p.goals).filter((x) => x.id === goalId).reduce((s, x) => s + x.amount, 0);
+  };
+
+  App.editBudgets = function () {
+    const cats = F.CATEGORIES.filter(([c]) => !['Housing', 'Utilities', 'Insurance', 'Debt', 'Phone & Internet', 'Subscriptions'].includes(c));
+    U.formSheet({
+      title: 'Monthly spending limits', saveText: 'Save',
+      intro: 'Leave empty for no limit.',
+      fields: cats.map(([c, e]) => ({ k: c, label: `${e} ${c}`, type: 'money', half: true })),
+      values: { ...App.data.budgets },
+      onSave: (v) => { const b = {}; for (const [k, x] of Object.entries(v)) if (+x > 0) b[k] = +x; App.data.budgets = b; App.commit(); U.toast('Limits saved'); },
+    });
+  };
+  App.exportSpendingCSV = function () {
+    const rows = [['Date', 'Amount', 'Category', 'Note'], ...[...App.data.transactions].sort((a, b) => a.date.localeCompare(b.date)).map((t) => [t.date, t.amount, t.category, t.note || ''])];
+    const csv = rows.map((r) => r.map((x) => `"${String(x).replace(/"/g, '""')}"`).join(',')).join('\n');
+    shareOrDownload(`purchases-${App.today}.csv`, csv, 'text/csv');
+  };
 
   /** Tick or untick a bill/transfer. Ticking a goal transfer adds to the goal; a debt payment lowers the balance. */
   App.toggleCheck = function (item) {
@@ -395,16 +457,22 @@
     if (!best) return;
     App.paydayAsked = true;
     const { inc, day } = best;
+    const prev = App.plan.periods.filter((p) => p.endDate < day).pop();
+    const leftover = prev ? Math.floor(prev.free - App.spentBetween(prev.date, prev.endDate)) : 0;
+    const goalOpts = d.goals.filter((g) => g.kind !== 'debt').map((g) => [g.id, `Move it to ${g.name}`]);
     const s = U.formSheet({
       title: '💰 Payday!', saveText: 'Save',
       intro: `${esc(inc.name)} · ${fdate(day, { weekday: true })}`,
       fields: [
         { k: 'amount', label: 'How much did you take home?', type: 'money', big: true, autofocus: true, required: true },
         { k: 'bank', label: 'Bank balance now (optional)', type: 'money', help: 'Keeps the plan in line with your real account.' },
+        ...(leftover >= 5 && goalOpts.length ? [{ k: 'sweep', label: `You have ${money(leftover)} left from last paycheck 🎉`, type: 'select', options: [['', 'Keep it for spending'], ...goalOpts] }] : []),
       ],
-      values: { amount: inc.amount, bank: '' },
+      values: { amount: App.typical(inc).amount, bank: '', sweep: '' },
       onSave: (v) => {
         d.paydayEntries.push({ id: U.uid(), incomeId: inc.id, date: day, amount: +v.amount });
+        const sg = v.sweep && d.goals.find((g) => g.id === v.sweep);
+        if (sg) sg.saved = Math.round(((+sg.saved || 0) + leftover) * 100) / 100;
         if (v.bank !== '' && v.bank != null && !isNaN(+v.bank) && +v.bank >= 0 && String(v.bank).trim() !== '') { st.bankBalance = +v.bank; st.bankDate = App.today; }
         App.commit();
         U.toast(`${money(v.amount)} logged`);
@@ -424,7 +492,7 @@
       title: 'Add',
       body: `<div class="tiles">
         ${[['spend', 'wallet', 'Spending'], ['bill', 'receipt', 'Bill'], ['goal', 'target', 'Goal'], ['income', 'cash', 'Income'],
-          ['debt', 'card', 'Debt'], ['payday', 'check', 'Payday'], ['bank', 'piggy', 'Bank balance'], ['afford', 'calc', 'Can I afford it?'], ['import', 'upload', 'Bank CSV']]
+          ['debt', 'card', 'Debt'], ['payday', 'check', 'Payday'], ['bank', 'piggy', 'Bank balance'], ['budget', 'target', 'Spending limits'], ['afford', 'calc', 'Can I afford it?'], ['import', 'upload', 'Bank CSV']]
           .map(([k, ic, t]) => `<button class="tile compact" data-k="${k}"><span class="avatar sm accent">${icon(ic, 18)}</span><strong>${t}</strong></button>`).join('')}
       </div>`,
     });
@@ -432,7 +500,7 @@
       b.onclick = () => {
         s.close();
         ({ spend: () => App.editSpending(), bill: () => App.editBill(), goal: () => App.editGoal(), income: () => App.editIncome(), debt: () => App.editDebt(),
-          payday: () => App.editPayday(), bank: () => App.editBank(), afford: () => App.go('insights', { afford: true }), import: () => App.importCSV() })[b.dataset.k]();
+          payday: () => App.editPayday(), bank: () => App.editBank(), budget: () => App.editBudgets(), afford: () => App.go('insights', { afford: true }), import: () => App.importCSV() })[b.dataset.k]();
       };
     });
   };
@@ -617,11 +685,10 @@
 
   // ---------- shell ----------
   const NAV = [
-    ['Overview', [['home', 'Home', 'home'], ['plan', 'Pay plan', 'plan'], ['calendar', 'Calendar', 'calendar']]],
-    ['Money', [['spending', 'Spending', 'wallet'], ['goals', 'Goals', 'target'], ['debts', 'Debts', 'card']]],
-    ['Setup', [['income', 'Income', 'cash'], ['bills', 'Bills', 'receipt']]],
-    ['Tools', [['insights', 'Insights & tools', 'sparkles'], ['assistant', 'AI assistant', 'chat']]],
+    ['', [['home', 'Home', 'home'], ['plan', 'Paychecks', 'plan'], ['spending', 'Spending', 'wallet'], ['goals', 'Goals & debts', 'target'], ['money', 'Bills & income', 'receipt']]],
+    ['', [['calendar', 'Calendar', 'calendar'], ['insights', 'Insights', 'sparkles'], ['assistant', 'AI assistant', 'chat']]],
   ];
+  const ALIAS = { debts: ['goals', 'goalsTab', 'debts'], income: ['money', 'moneyTab', 'income'], bills: ['money', 'moneyTab', 'bills'] };
   App.NAV = NAV;
   const TITLES = Object.fromEntries(NAV.flatMap(([, items]) => items.map(([id, label]) => [id, label])));
   TITLES.settings = 'Settings';
@@ -632,7 +699,7 @@
       <div class="app">
         <aside class="sidebar">
           <div class="logo"><span class="logo-mark">${icon('wallet', 18)}</span>Paycheck Planner</div>
-          ${NAV.map(([g, items]) => `<div class="nav-group">${g}</div>${items.map(([id, label, ic]) => `<a class="nav-item" href="#/${id}" data-nav="${id}">${icon(ic)}${label}</a>`).join('')}`).join('')}
+          ${NAV.map(([g, items], gi) => `${gi ? '<div class="nav-sep"></div>' : ''}${items.map(([id, label, ic]) => `<a class="nav-item" href="#/${id}" data-nav="${id}">${icon(ic)}${label}</a>`).join('')}`).join('')}
           <a class="nav-item" href="#/settings" data-nav="settings" style="margin-top:12px">${icon('settings')}Settings</a>
           <div class="sidebar-foot" id="saveState">${icon('lock', 14)} Private &amp; local</div>
         </aside>
@@ -643,7 +710,7 @@
         </div>
         <nav class="bottom-nav">
           <button data-nav="home">${icon('home', 22)}Home</button>
-          <button data-nav="plan">${icon('plan', 22)}Plan</button>
+          <button data-nav="plan">${icon('plan', 22)}Paychecks</button>
           <button data-add aria-label="Add"><span class="fab">${icon('plus', 26)}</span></button>
           <button data-nav="goals">${icon('target', 22)}Goals</button>
           <button data-more>${icon('menu', 22)}More</button>
@@ -672,7 +739,8 @@
     else App.render();
   };
   App.render = function () {
-    const r = (location.hash.replace(/^#\/?/, '') || 'home').split('?')[0];
+    let r = (location.hash.replace(/^#\/?/, '') || 'home').split('?')[0];
+    if (ALIAS[r]) { App[ALIAS[r][1]] = ALIAS[r][2]; r = ALIAS[r][0]; }
     App.route = App.views[r] ? r : 'home';
     $$('[data-nav]').forEach((a) => a.classList.toggle('active', a.dataset.nav === App.route || (App.route === 'settings' && a.dataset.nav === 'settings')));
     const more = $('.bottom-nav [data-more]');

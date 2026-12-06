@@ -16,6 +16,12 @@ It can also use a **local AI** (through [Ollama](https://ollama.com)) to explain
 - **Home.** Shows how much is **left until payday** (and what's safe to spend today), a to-do checklist, this paycheck's purchases (edit or delete any of them), where each paycheck goes, upcoming bills, health and goals.
 - **Starts from your real bank balance.** Setup asks what's in your account. Update it any time (Pay plan → Starting point) and the plan restarts from there.
 - **Payday check-in.** On payday the app asks what you actually took home (and optionally your new bank balance).
+  If money was left over from the last paycheck, it offers to move it to a goal.
+- **This month at a glance.** Home shows this month's total expenses (bills + goals, each expandable), what's still due, what you've spent, and the **next paycheck** with everything it will pay.
+- **Typical paycheck from your history.** Once you've logged a few paydays, future paychecks are predicted from your recent average, ignoring unusual ones (more than 20% off, like bonuses).
+- **Spending limits.** Set a monthly limit per category (dining, shopping…) and see how much is left.
+- **Net worth** (Insights) and **export purchases to CSV** (Spending).
+- Pages: Home · Paychecks · Spending · Goals & debts · Bills & income · Calendar · Insights · AI assistant · Settings.
 - **Pay plan.** Each paycheck as a card showing exactly what to pay, set aside and move, with checkboxes.
   Ticking a goal adds to its saved amount. Ticking a debt payment lowers the balance. Every tick can be undone.
 - **Calendar.** Paydays and bills by month. **Export to your phone's calendar** (.ics) with reminders.

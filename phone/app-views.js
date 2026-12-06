@@ -32,6 +32,11 @@
       const g = it.g;
       emoji = kindEmoji(g);
       meta = g.kind === 'debt' ? 'Extra debt payment' : g.kind === 'investing' ? 'To investing' : 'To savings';
+      const src = App.data.goals.find((x) => x.id === g.id);
+      const mode = src ? src.mode : 'monthly';
+      if (mode === 'percent') meta += ` · ${src.amount}% of pay`;
+      else if (mode === 'perPaycheck') meta += ' · every paycheck';
+      else { const mt = App.goalMonthPlanned(g.id, it.date.slice(0, 7)); if (mt > it.amount + 0.5) meta += ` · ${money(it.amount, { round: true })} of ${money(mt, { round: true })} this month`; }
     }
     return `<div class="item ${done ? 'done' : ''}" data-key="${esc(it.key)}">
       ${opts.noCheck ? '' : `<button class="check ${done ? 'on' : ''}" data-check="${esc(it.key)}" aria-label="${done ? 'Mark as not done' : 'Mark as done'}">${icon('check', 15)}</button>`}
@@ -181,84 +186,89 @@
     const items = App.periodItems(p);
     const doneN = items.filter((i) => App.isDone(i.key)).length;
     const over = pk.remaining < 0;
-    const payWhen = pk.next ? (U.relDay(pk.next.date, App.today) === fdate(pk.next.date) ? fdate(pk.next.date, { weekday: true }) : U.relDay(pk.next.date, App.today)) : fdate(P.fromDay(P.toDay(p.endDate) + 1), { weekday: true });
-    const periodSpend = data.transactions.filter((t) => t.date >= p.date && t.date <= p.endDate).sort((a, b) => b.date.localeCompare(a.date));
-    const nextTxt = pk.next ? `until payday ${U.relDay(pk.next.date, App.today) === fdate(pk.next.date) ? 'on ' + fdate(pk.next.date, { weekday: true }) : U.relDay(pk.next.date, App.today)}` : `until ${fdate(p.endDate)}`;
-
-    // coming up: next 14 days
-    const horizon = P.fromDay(P.toDay(App.today) + 14);
-    const ev = [];
-    for (const per of plan.periods) {
-      if (per.isPay && per.date > App.today && per.date <= horizon) ev.push({ date: per.date, kind: 'pay', name: 'Payday', amount: per.income });
-      const seen = new Set();
-      for (const b of per.bills) {
-        const k = `${b.expenseId}|${b.due}`;
-        if (b.payOn > App.today && b.payOn <= horizon && !seen.has(k) && !b.setAside) { seen.add(k); ev.push({ date: b.payOn, kind: 'bill', name: b.name, amount: b.partial ? b.total : b.amount, cat: b.category }); }
-      }
-    }
-    const evMap = {};
-    const evSeen = new Set();
-    for (const e of ev.sort((a, b) => a.date.localeCompare(b.date))) { const k = e.kind + e.name + e.date; if (evSeen.has(k)) continue; evSeen.add(k); (evMap[e.date] = evMap[e.date] || []).push(e); }
-
+    const nxt = pk.next;
+    const when = (d) => (U.relDay(d, App.today) === fdate(d) ? fdate(d, { weekday: true }) : U.relDay(d, App.today));
+    const payWhen = nxt ? when(nxt.date) : fdate(P.fromDay(P.toDay(p.endDate) + 1), { weekday: true });
+    const periodSpend = data.transactions.filter((t) => t.date >= p.date && t.date <= p.endDate).sort((x, y) => y.date.localeCompare(x.date));
+    const mo = App.monthOutlook();
+    const monthName = new Date(App.today + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'long', timeZone: 'UTC' });
+    const nextItems = nxt ? App.periodItems(nxt) : [];
     const hs = App.health;
     const hColor = hs.score >= 70 ? 'var(--good)' : hs.score >= 50 ? 'var(--warning)' : 'var(--critical)';
-    const tip = hs.parts.find((x) => x.tip);
-    const goals = data.goals.slice(0, 4);
+    const budgets = Object.entries(data.budgets || {}).map(([c, lim]) => ({ c, lim, spent: mo.byCat[c] || 0 })).sort((x, y) => y.spent / y.lim - x.spent / x.lim);
+    const todoList = [...items.filter((i) => !App.isDone(i.key)), ...items.filter((i) => App.isDone(i.key))];
 
     page.innerHTML = `
-      ${data.sample ? `<div class="alert info">${icon('info')}<div style="flex:1">Sample data</div><button class="btn sm" id="ownPlan">Use my own</button></div>` : ''}
+      ${data.sample ? `<div class="alert info">${icon('info')}<div style="flex:1">You’re looking at sample data.</div><button class="btn sm" id="ownPlan">Use my own</button></div>` : ''}
       ${alertsHTML(plan.warnings.filter((w) => w.level === 'critical'), 2)}
       <div class="grid g-main">
         <div class="stack">
           <section class="hero ${over ? 'over' : ''}">
             <div class="label">${icon(over ? 'alert' : 'wallet', 16)} ${over ? 'Over budget' : 'Left until payday'}</div>
             <div class="big">${money(pk.remaining, { round: true })}</div>
-            <div class="meta">${over ? `Hold off spending ${nextTxt}` : `<b>${money(Math.max(0, pk.perDay), { round: true })}/day</b> safe to spend today · payday ${payWhen}`}</div>
+            <div class="meta">${over ? 'Try to hold off on spending until payday' : `<b>${money(Math.max(0, pk.perDay), { round: true })} a day</b> is safe to spend · payday ${payWhen}`}</div>
             ${U.bar(Math.min(1, pk.pct))}
             <div class="bar-legend"><button class="link-btn" id="spentBtn">Spent ${money(pk.spent, { round: true })} ›</button><span>of ${money(p.free, { round: true })}</span></div>
-            <div class="hero-actions"><button class="btn white" id="logSpend">${icon('plus', 16)} Log spending</button><button class="btn" id="seePlan">Plan</button></div>
+            <div class="hero-actions"><button class="btn white" id="logSpend">${icon('plus', 16)} Log spending</button></div>
           </section>
+
           <section class="card">
-            <div class="card-head"><div><h2>To do</h2><div class="sub">${fdate(p.date)} – ${fdate(p.endDate)}</div></div>
-              <span class="chip ${doneN === items.length && items.length ? 'good' : 'accent'}">${doneN}/${items.length}</span></div>
-            <div class="list" id="todo">${items.length ? [...items.filter((i) => !App.isDone(i.key)), ...items.filter((i) => App.isDone(i.key))].map((i, n) => (n === 5 && !App.todoAll ? `<div class="todo-more" hidden>` : '') + itemRow(i)).join('') + (items.length > 5 && !App.todoAll ? '</div>' : '') : '<div class="empty small">All clear 🎉</div>'}</div>
+            <div class="card-head"><div><h2>${icon('check', 20)} To do now</h2><div class="sub">From ${p.isPay ? `your ${fdate(p.date)} paycheck` : 'your bank balance'}</div></div>
+              <span class="chip ${doneN === items.length && items.length ? 'good' : 'accent'}">${doneN} of ${items.length} done</span></div>
+            <div class="list" id="todo">${items.length ? todoList.map((i, n) => (n === 5 && !App.todoAll ? '<div class="todo-more" hidden>' : '') + itemRow(i)).join('') + (items.length > 5 && !App.todoAll ? '</div>' : '') : '<div class="empty small">Nothing to do 🎉</div>'}</div>
             ${items.length > 5 && !App.todoAll ? `<button class="btn sm ghost block" id="todoMore" style="margin-top:6px">Show ${items.length - 5} more ${icon('down', 16)}</button>` : ''}
           </section>
+
+          ${nxt ? `<section class="card next-card">
+            <div class="card-head"><div><h2>${icon('calendar', 20)} Next paycheck</h2><div class="sub">${fdate(nxt.date, { weekday: true })} · in ${U.daysBetween(App.today, nxt.date)} day${U.daysBetween(App.today, nxt.date) === 1 ? '' : 's'}</div></div><span class="num strong pos" style="font-size:18px">+${money(nxt.income, { round: true })}</span></div>
+            ${[['bill', 'Bills to pay', 'var(--s-bills)'], ['goal', 'Move to goals', 'var(--s-savings)']].map(([k, l, c]) => { const li = nextItems.filter((i) => i.kind === k); return li.length ? `<details class="m-row"><summary><span><i class="swatch" style="background:${c}"></i>${l} · ${li.length}</span><span class="num strong">${money(li.reduce((a, i) => a + i.amount, 0), { round: true })}</span></summary><div class="list">${li.map((i) => itemRow(i, { noCheck: true })).join('')}</div></details>` : ''; }).join('') || '<div class="empty small">Nothing planned yet</div>'}
+            <div class="free-row"><div><div class="strong">Left to spend</div><div class="small muted">about ${money(nxt.freePerDay, { round: true })} a day</div></div><div class="v ${nxt.free < 0 ? 'neg' : ''}">${money(nxt.free, { round: true })}</div></div>
+          </section>` : ''}
+
           <section class="card" id="spentCard">
-            <div class="card-head"><div><h2>Spent this paycheck</h2><div class="sub">${money(pk.spent)} · ${periodSpend.length} purchase${periodSpend.length === 1 ? '' : 's'}</div></div><button class="btn sm" id="logSpend2">${icon('plus', 16)} Log</button></div>
+            <div class="card-head"><div><h2>${icon('wallet', 20)} Spent this paycheck</h2><div class="sub">${money(pk.spent)} · ${periodSpend.length} purchase${periodSpend.length === 1 ? '' : 's'}</div></div><button class="btn sm" id="logSpend2">${icon('plus', 16)} Log</button></div>
             ${periodSpend.length ? `<div class="list">${periodSpend.slice(0, 6).map(spendRow).join('')}</div>${periodSpend.length > 6 ? `<a href="#/spending" class="btn sm ghost block" style="margin-top:6px">See all ${periodSpend.length}</a>` : ''}` : '<div class="empty small">Nothing logged yet</div>'}
           </section>
+        </div>
+
+        <div class="stack">
+          <section class="card month-card">
+            <div class="card-head"><div><h2>${monthName}</h2><div class="sub">This month’s expenses</div></div></div>
+            <div class="score-big num">${money(mo.total, { round: true })}</div>
+            <div class="small muted" style="margin-bottom:10px">bills and goals${mo.income ? ` · income about ${money(mo.income, { round: true })}` : ''}</div>
+            <div class="split-bar" style="height:12px;margin-bottom:12px">${mo.billsTotal ? `<span style="width:${(mo.billsTotal / Math.max(1, mo.total) * 100).toFixed(1)}%;background:var(--s-bills)"></span>` : ''}${mo.goalsTotal ? `<span style="flex:1;background:var(--s-savings)"></span>` : ''}</div>
+            <details class="m-row"><summary><span><i class="swatch" style="background:var(--s-bills)"></i>Bills · ${mo.bills.length}</span><span class="num strong">${money(mo.billsTotal, { round: true })}</span></summary>
+              <div class="list">${mo.bills.map((x) => `<div class="item"><span class="avatar sm">${F.emojiFor(x.category)}</span><div class="main-col"><div class="title">${esc(x.name)}</div><div class="meta">${x.date < App.today ? 'was due' : 'due'} ${fdate(x.date)}</div></div><div class="amt ${x.date < App.today ? 'faint' : ''}">${money(x.amount)}</div></div>`).join('')}</div></details>
+            <details class="m-row"><summary><span><i class="swatch" style="background:var(--s-savings)"></i>Goals · ${mo.goals.length}</span><span class="num strong">${money(mo.goalsTotal, { round: true })}</span></summary>
+              <div class="list">${mo.goals.map((x) => `<div class="item"><span class="avatar sm">${x.g ? kindEmoji(x.g) : '💳'}</span><div class="main-col"><div class="title">${esc(x.name)}</div></div><div class="amt">${money(x.amount, { round: true })}</div></div>`).join('')}</div></details>
+            <div class="m-line"><span>Still due this month</span><span class="num">${money(mo.stillDue, { round: true })}</span></div>
+            <div class="m-line"><span>Spent so far</span><span class="num">${money(mo.spent, { round: true })}</span></div>
+            ${budgets.length ? `<div class="sub-head">Spending limits <button class="btn sm ghost" id="editBud" style="margin-left:auto">Edit</button></div>${budgets.slice(0, 4).map((x) => `<div class="bud"><div class="row-between small"><span>${F.emojiFor(x.c)} ${esc(x.c)}</span><span class="num ${x.spent > x.lim ? 'neg' : 'muted'}">${money(x.spent, { round: true })} / ${money(x.lim, { round: true })}</span></div>${U.bar(Math.min(1, x.spent / x.lim), x.spent > x.lim ? 'var(--critical)' : x.spent > x.lim * 0.8 ? 'var(--warning)' : 'var(--good)', 'thin')}</div>`).join('')}`
+              : `<button class="btn sm ghost block" id="editBud" style="margin-top:8px">${icon('plus', 16)} Set spending limits</button>`}
+          </section>
+
           <section class="card">
-            <div class="card-head"><h2>Where each paycheck goes</h2><a href="#/plan" class="btn sm ghost">Plan ${icon('right', 16)}</a></div>
-            ${legend(SERIES.filter((s) => s.key !== 'debtTotal' || plan.totals.debt))}
+            <div class="card-head"><h2>Where each paycheck goes</h2><a href="#/plan" class="btn sm ghost">All ${icon('right', 16)}</a></div>
+            ${legend(SERIES.filter((x) => x.key !== 'debtTotal' || plan.totals.debt))}
             <div id="chart"></div>
           </section>
-        </div>
-        <div class="stack">
-          <section class="card">
-            <div class="card-head"><h2>Coming up</h2><span class="sub">next 2 weeks</span></div>
-            ${Object.keys(evMap).length ? Object.entries(evMap).map(([d, list]) => `<div class="tl-day">${U.relDay(d, App.today) === fdate(d) ? fdate(d, { weekday: true }) : U.relDay(d, App.today) + ' · ' + fdate(d, { weekday: true })}</div>
-              ${list.map((e) => `<div class="item"><span class="avatar sm ${e.kind === 'pay' ? 'good' : ''}">${e.kind === 'pay' ? icon('cash', 18) : F.emojiFor(e.cat)}</span><div class="main-col"><div class="title">${esc(e.name)}</div></div><div class="amt ${e.kind === 'pay' ? 'pos' : ''}">${e.kind === 'pay' ? '+' : ''}${money(e.amount)}</div></div>`).join('')}`).join('') : '<div class="empty small">Nothing due</div>'}
-          </section>
-          <section class="card">
-            <div class="card-head"><h2>Health</h2><a href="#/insights" class="btn sm ghost">Details ${icon('right', 16)}</a></div>
-            <div class="row" style="gap:16px">${U.ring(hs.score / 100, 92, 10, hColor, `<div><div class="score-big" style="font-size:26px">${hs.score}</div><div class="tiny faint">of 100</div></div>`)}
-              <div><span class="chip ${hs.score >= 70 ? 'good' : hs.score >= 50 ? 'warn' : 'crit'}">${hs.grade}</span>${tip ? `<p class="small muted" style="margin-top:8px">${icon('bulb', 15)} ${esc(tip.tip)}</p>` : ''}</div></div>
-          </section>
+
           <section class="card">
             <div class="card-head"><h2>Goals</h2><a href="#/goals" class="btn sm ghost">All ${icon('right', 16)}</a></div>
-            ${goals.length ? goals.map((g) => { const t = g.mode === 'target' ? +g.amount : +g.goalTarget || 0; return `<div class="item click" data-goal="${g.id}"><span class="avatar sm">${kindEmoji(g)}</span><div class="main-col"><div class="row-between"><span class="title">${esc(g.name)}</span><span class="num small strong">${money(g.saved || 0, { round: true })}${t ? `<span class="faint"> / ${money(t, { round: true })}</span>` : ''}</span></div>${t ? U.bar((g.saved || 0) / t, g.kind === 'investing' ? 'var(--s-investing)' : 'var(--s-savings)', 'thin') : ''}</div></div>`; }).join('') : `<div class="empty small"><a href="#" id="addGoal">Add a goal</a></div>`}
+            ${data.goals.length ? data.goals.slice(0, 4).map((g) => { const t = g.mode === 'target' ? +g.amount : +g.goalTarget || 0; return `<div class="item click" data-goal="${g.id}"><span class="avatar sm">${kindEmoji(g)}</span><div class="main-col"><div class="row-between"><span class="title">${esc(g.name)}</span><span class="num small strong">${money(g.saved || 0, { round: true })}${t ? `<span class="faint"> / ${money(t, { round: true })}</span>` : ''}</span></div>${t ? U.bar((g.saved || 0) / t, g.kind === 'investing' ? 'var(--s-investing)' : 'var(--s-savings)', 'thin') : ''}</div></div>`; }).join('') : '<div class="empty small"><a href="#" id="addGoal">Add a goal</a></div>'}
           </section>
+
+          <a class="card health-mini" href="#/insights">${U.ring(hs.score / 100, 56, 7, hColor, `<b>${hs.score}</b>`)}<div><div class="strong">Financial health: ${hs.grade}</div><div class="small muted">${esc((hs.parts.find((x) => x.tip) || { tip: 'Looking good!' }).tip)}</div></div>${icon('right', 18)}</a>
         </div>
       </div>`;
     wireChecks($('#todo'), items);
     const tm = $('#todoMore'); if (tm) tm.onclick = () => { App.todoAll = true; $('.todo-more').hidden = false; tm.remove(); };
-    paycheckBars($('#chart'), plan.periods.filter((x) => x.endDate >= App.today));
+    paycheckBars($('#chart'), plan.periods.filter((x) => x.endDate >= App.today).slice(0, 6));
     wireSpend(page);
+    $('#logSpend').onclick = () => App.editSpending();
     $('#logSpend2').onclick = () => App.editSpending();
     $('#spentBtn').onclick = () => $('#spentCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
-    $('#logSpend').onclick = () => App.editSpending();
-    $('#seePlan').onclick = () => App.go('plan');
+    $('#editBud').onclick = App.editBudgets;
     const own = $('#ownPlan'); if (own) own.onclick = App.onboarding;
     const ag = $('#addGoal'); if (ag) ag.onclick = (e) => { e.preventDefault(); App.editGoal(); };
     page.querySelectorAll('[data-goal]').forEach((r) => { r.onclick = () => App.go('goals'); });
@@ -268,7 +278,11 @@
   App.openPeriods = App.openPeriods || null;
   V.plan = function (page) {
     const { plan, data } = App;
-    const pays = plan.periods.filter((p) => p.isPay);
+    const allPays = plan.periods.filter((p) => p.isPay);
+    const sortedInc = allPays.map((p) => p.income).sort((x, y) => x - y);
+    const med = sortedInc.length ? sortedInc[Math.floor((sortedInc.length - 1) / 2)] : 0;
+    const pays = allPays.filter((p) => Math.abs(p.income - med) <= med * 0.2);
+    const hist = data.incomes.map((inc) => App.typical(inc)).filter((t) => t.fromHistory);
     const avg = (k) => pays.reduce((s, p) => s + p[k], 0) / Math.max(1, pays.length);
     const avgIncome = avg('income'), avgFree = avg('free'), avgDays = avg('days');
     const lines = [['billsTotal', 'Bills'], ['savingsTotal', 'Savings'], ['debtTotal', 'Extra debt payment'], ['investingTotal', 'Investing']].map(([k, l]) => ({ k, l, v: avg(k), color: SERIES.find((x) => x.key === k).color })).filter((x) => x.v > 0.5);
@@ -288,6 +302,7 @@
             ${lines.map((x) => `<div class="r-line"><span><i class="swatch" style="background:${x.color}"></i>${x.l}</span><span class="num muted">−${money(x.v, { round: true })}</span></div>`).join('')}
             <div class="r-total"><span>Left to spend</span><span class="num ${avgFree < 0 ? 'neg' : 'pos'}">${money(avgFree, { round: true })}</span></div>
             <div class="tiny faint" style="text-align:right">about ${money(avgFree / Math.max(1, avgDays), { round: true })} a day</div>
+            <div class="tiny muted" style="margin-top:8px">${hist.length ? `${icon('check', 13)} Take-home is the average of your last ${hist.reduce((a, t) => a + t.used, 0)} logged paychecks (unusual ones ignored).` : 'Log a few paydays and this will use your real average take-home.'}</div>
           </div>
         </section>
         <section class="card">
@@ -301,7 +316,14 @@
     $('#bankBtn').onclick = App.editBank;
     const pb = $('#pastBtn'); if (pb) pb.onclick = () => { App.showPast = !App.showPast; App.render(); };
     const host = $('#periods');
+    let lastMonth = '';
     for (const p of shown) {
+      const mk = p.date.slice(0, 7);
+      if (mk !== lastMonth) {
+        lastMonth = mk;
+        const mo = App.monthOutlook(mk);
+        host.appendChild(h(`<div class="month-head"><span>${new Date(mk + '-01T00:00:00Z').toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' })}</span><span class="small muted">expenses <b class="num">${money(mo.total, { round: true })}</b></span></div>`).firstElementChild);
+      }
       const items = App.periodItems(p);
       const bills = items.filter((i) => i.kind === 'bill'), goals = items.filter((i) => i.kind === 'goal');
       const doneN = items.filter((i) => App.isDone(i.key)).length;
@@ -331,6 +353,16 @@
       host.appendChild(el);
     }
   };
+
+  /** A page with a segmented switch on top. */
+  function tabbed(page, key, tabs) {
+    const cur = App[key] && tabs.some(([k]) => k === App[key]) ? App[key] : tabs[0][0];
+    page.innerHTML = `<div class="seg tabs-top">${tabs.map(([k, t]) => `<button data-tab="${k}" class="${k === cur ? 'on' : ''}">${t}</button>`).join('')}</div><div data-body></div>`;
+    page.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => { App[key] = b.dataset.tab; App.render(); }; });
+    tabs.find(([k]) => k === cur)[2]($('[data-body]', page));
+  }
+  V.goals = (page) => tabbed(page, 'goalsTab', [['goals', '🎯 Goals', goalsPage], ['debts', '💳 Debts', debtsPage]]);
+  V.money = (page) => tabbed(page, 'moneyTab', [['bills', '🧾 Bills', billsPage], ['income', '💵 Income', incomePage]]);
 
   // ======================= CALENDAR =======================
   V.calendar = function (page) {
@@ -420,10 +452,18 @@
               : emptyState('wallet', 'No purchases yet', '', '<button class="btn primary" id="add2">Log spending</button>')}
           </section>
         </div>
+        <div class="stack">
         <section class="card"><div class="card-head"><h2>By category</h2><span class="sub">${money(total, { round: true })}</span></div>
           ${Object.keys(byCat).length ? hbars(Object.entries(byCat).sort((x, y) => y[1] - x[1]).map(([c, v]) => ({ label: c, value: v, emoji: F.emojiFor(c) }))) : '<div class="empty small">—</div>'}
         </section>
+        <section class="card"><div class="card-head"><div><h2>Monthly limits</h2><div class="sub">${new Date(today + 'T00:00:00Z').toLocaleDateString('en-US', { month: 'long', timeZone: 'UTC' })}</div></div><button class="btn sm" id="bud">${icon('edit', 16)} Edit</button></div>
+          ${Object.keys(data.budgets).length ? Object.entries(data.budgets).map(([c, lim]) => { const sp = App.monthOutlook().byCat[c] || 0; return `<div class="bud"><div class="row-between small"><span>${F.emojiFor(c)} ${esc(c)}</span><span class="num ${sp > lim ? 'neg' : 'muted'}">${money(sp, { round: true })} / ${money(lim, { round: true })}${sp <= lim ? ` · ${money(lim - sp, { round: true })} left` : ' · over'}</span></div>${U.bar(Math.min(1, sp / lim), sp > lim ? 'var(--critical)' : sp > lim * 0.8 ? 'var(--warning)' : 'var(--good)', 'thin')}</div>`; }).join('') : '<p class="small muted" style="margin:0">Set a monthly limit for dining, shopping and more.</p>'}
+        </section>
+        <button class="btn block" id="expCsv">${icon('download', 18)} Export purchases (CSV)</button>
+        </div>
       </div>`;
+    $('#bud').onclick = App.editBudgets;
+    $('#expCsv').onclick = App.exportSpendingCSV;
     page.querySelectorAll('[data-r]').forEach((b) => { b.onclick = () => { App.spendRange = b.dataset.r; App.render(); }; });
     $('#add').onclick = () => App.editSpending();
     const a2 = $('#add2'); if (a2) a2.onclick = () => App.editSpending();
@@ -432,7 +472,7 @@
   };
 
   // ======================= GOALS =======================
-  V.goals = function (page) {
+  const goalsPage = function (page) {
     const { data, plan } = App;
     const mo = months();
     const planned = (g) => {
@@ -488,7 +528,7 @@
   };
 
   // ======================= DEBTS =======================
-  V.debts = function (page) {
+  const debtsPage = function (page) {
     const { data } = App;
     const debts = data.debts.filter((d) => +d.balance > 0);
     if (!data.debts.length) {
@@ -558,7 +598,7 @@
   };
 
   // ======================= INCOME =======================
-  V.income = function (page) {
+  const incomePage = function (page) {
     const { data } = App;
     const monthly = data.incomes.reduce((s, i) => s + +i.amount * P.monthlyFactor(i), 0);
     page.innerHTML = `
@@ -572,7 +612,8 @@
     if (!data.incomes.length) host.innerHTML = `<div class="card">${emptyState('cash', 'No income yet', '', '')}</div>`;
     for (const i of data.incomes) {
       const nx = P.nextDates(i, App.today, 3, i.weekend);
-      const el = h(`<section class="card click goal-card" style="cursor:pointer"><div class="goal-top"><span class="avatar good">${icon('cash')}</span><div style="flex:1"><h3>${esc(i.name)}</h3><div class="small muted">${App.describeSchedule(i)}</div></div><span class="strong num" style="font-size:20px">${money(i.amount)}</span></div>
+      const el = h(`<section class="card click goal-card" style="cursor:pointer"><div class="goal-top"><span class="avatar good">${icon('cash')}</span><div style="flex:1"><h3>${esc(i.name)}</h3><div class="small muted">${App.describeSchedule(i)}</div></div><span class="strong num" style="font-size:20px">${money(App.typical(i).amount)}</span></div>
+        ${App.typical(i).fromHistory ? `<div class="small muted">${icon('check', 13)} Average of your last ${App.typical(i).used} paychecks${App.typical(i).used < App.typical(i).count ? ` (${App.typical(i).count - App.typical(i).used} unusual one${App.typical(i).count - App.typical(i).used > 1 ? 's' : ''} ignored)` : ''} · set amount ${money(i.amount)}</div>` : ''}
         <div class="row" style="flex-wrap:wrap;gap:6px">${nx.map((d) => `<span class="chip">${fdate(d, { weekday: true })}</span>`).join('')}</div></section>`).firstElementChild;
       el.onclick = () => App.editIncome(i);
       host.appendChild(el);
@@ -586,7 +627,7 @@
   };
 
   // ======================= BILLS =======================
-  V.bills = function (page) {
+  const billsPage = function (page) {
     const { data } = App;
     const monthlyOf = (e) => +e.amount * P.monthlyFactor(e);
     const monthly = data.expenses.reduce((s, e) => s + monthlyOf(e), 0);
@@ -620,6 +661,19 @@
     page.querySelectorAll('[data-b]').forEach((r) => { r.onclick = () => App.editBill(data.expenses.find((e) => e.id === r.dataset.b)); });
   };
 
+  function netWorthCard() {
+    const d = App.data, st = d.settings;
+    const bank = st.bankBalance !== '' && st.bankBalance != null ? +st.bankBalance : null;
+    const sav = d.goals.filter((g) => g.kind !== 'investing').reduce((s, g) => s + +g.saved, 0);
+    const inv = d.goals.filter((g) => g.kind === 'investing').reduce((s, g) => s + +g.saved, 0);
+    const debt = d.debts.reduce((s, x) => s + Math.max(0, +x.balance), 0);
+    const nw = (bank || 0) + sav + inv - debt;
+    const row = (l, v, neg) => `<div class="m-line"><span>${l}</span><span class="num ${neg ? 'neg' : ''}">${neg ? '−' : ''}${money(v, { round: true })}</span></div>`;
+    return `<section class="card"><div class="card-head"><h2>Net worth ${U.info('Net worth', '<p>What you own minus what you owe: bank balance + savings + investments − debts.</p><p>Add other accounts as goals to include them.</p>')}</h2></div>
+      <div class="score-big num ${nw < 0 ? 'neg' : ''}">${money(nw, { round: true })}</div>
+      ${bank != null ? row('Bank', bank) : `<div class="m-line"><span>Bank</span><a href="#" id="nwBank">Add balance</a></div>`}${row('Savings', sav)}${row('Investments', inv)}${debt ? row('Debts', debt, true) : ''}</section>`;
+  }
+
   // ======================= INSIGHTS & TOOLS =======================
   V.insights = function (page, opts) {
     const { plan, data } = App;
@@ -643,6 +697,7 @@
           <div data-f></div><div id="affordOut" style="margin-top:14px"></div></section>
       </div>
       <div class="grid g2" style="margin-top:16px">
+        ${netWorthCard()}
         <section class="card"><div class="card-head"><h2>Highlights</h2></div><div class="list">${plan.insights.slice(0, 4).map((i) => `<div class="item"><span class="avatar sm accent">${icon(i.key === 'opt' ? 'trend' : i.key === 'weekly' ? 'wallet' : i.key === 'rate' ? 'piggy' : 'info', 18)}</span><div class="main-col small">${esc(i.text)}</div></div>`).join('')}</div></section>
         <section class="card"><div class="card-head"><h2>Spending vs last month</h2></div>
           ${cats.length ? `<div class="list">${cats.slice(0, 8).map((c) => { const d = (a[c] || 0) - (b[c] || 0); return `<div class="item"><span class="avatar sm">${F.emojiFor(c)}</span><div class="main-col"><div class="title">${esc(c)}</div></div><div class="amt">${money(a[c] || 0, { round: true })}<small class="${d > 0 ? 'neg' : 'pos'}">${d > 0 ? '▲' : d < 0 ? '▼' : ''} ${money(Math.abs(d), { round: true })}</small></div></div>`; }).join('')}</div>` : '<div class="empty small">No spending logged</div>'}
@@ -655,6 +710,7 @@
       </div>`;
     $('#ics').onclick = App.exportICS;
     $('#csv').onclick = App.importCSV;
+    const nb = $('#nwBank'); if (nb) nb.onclick = (e) => { e.preventDefault(); App.editBank(); };
     $('#bak').onclick = App.exportBackup;
     const nextMonth = P.fromDay(P.addMonths(P.toDay(App.today), 1));
     const f = U.form($('#affordCard [data-f]'), [

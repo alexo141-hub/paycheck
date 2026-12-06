@@ -489,3 +489,22 @@ details summary { cursor: pointer; font-weight: 600; }
 /* goals growth details */
 details.growth summary { cursor: pointer; font-weight: 650; display: flex; align-items: center; gap: 8px; list-style: none; }
 details.growth summary::-webkit-details-marker { display: none; }
+
+/* redesign: nav, month card, tabs */
+.nav-sep { height: 1px; background: var(--border); margin: 10px 12px; }
+.tabs-top { margin-bottom: 16px; }
+.tabs-top button { font-size: 15px; padding: 8px 18px; }
+.month-head { display: flex; justify-content: space-between; align-items: baseline; padding: 14px 4px 2px; font-weight: 700; font-size: 15px; }
+.m-line { display: flex; justify-content: space-between; padding: 9px 0; border-top: 1px solid var(--border); font-size: 14.5px; }
+details.m-row { border-top: 1px solid var(--border); }
+details.m-row summary { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; cursor: pointer; list-style: none; font-size: 14.5px; }
+details.m-row summary::-webkit-details-marker { display: none; }
+details.m-row summary span:first-child { display: inline-flex; align-items: center; gap: 8px; }
+details.m-row summary span:first-child::after { content: '›'; color: var(--text-3); transition: transform .15s; font-size: 18px; }
+details.m-row[open] summary span:first-child::after { transform: rotate(90deg); }
+.bud { margin: 10px 0; display: flex; flex-direction: column; gap: 5px; }
+.health-mini { display: flex; align-items: center; gap: 14px; text-decoration: none; color: inherit; }
+.health-mini > svg:last-child, .health-mini > .ico:last-child { margin-left: auto; color: var(--text-3); }
+.next-card .item .amt { color: var(--text-2); }
+.card-head h2 { display: flex; align-items: center; gap: 8px; }
+.card-head h2 .ico { color: var(--accent); }

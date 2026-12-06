@@ -124,6 +124,22 @@
 
 
   // ---------- main ----------
+  /**
+   * What a paycheck from this income usually is: the average of recent logged paychecks,
+   * ignoring outliers (more than 20% away from the median, e.g. bonuses or short weeks).
+   */
+  function typicalPay(inc, entries, today) {
+    const t = today == null ? toDay(todayStr()) : today;
+    const vals = (entries || []).filter((e) => e.incomeId === inc.id && toDay(e.date) != null && toDay(e.date) <= t && toDay(e.date) > t - 200)
+      .sort((a, b) => toDay(b.date) - toDay(a.date)).slice(0, 12).map((e) => num(e.amount)).filter((v) => v > 0);
+    if (vals.length < 2 || inc.useHistory === false) return { amount: num(inc.amount), count: vals.length, used: 0, fromHistory: false };
+    const sorted = [...vals].sort((a, b) => a - b);
+    const med = sorted.length % 2 ? sorted[(sorted.length - 1) / 2] : (sorted[sorted.length / 2 - 1] + sorted[sorted.length / 2]) / 2;
+    const keep = vals.filter((v) => Math.abs(v - med) <= med * 0.2);
+    const avg = keep.reduce((s, v) => s + v, 0) / keep.length;
+    return { amount: round2(avg), count: vals.length, used: keep.length, fromHistory: true };
+  }
+
   function buildPlan(data, opts = {}) {
     const st = data.settings || {};
     const incomes = data.incomes || [];
@@ -176,10 +192,11 @@
     // --- paychecks ---
     const pcs = [];
     for (const inc of incomes) {
+      const typ = typicalPay(inc, entries, today).amount;
       for (const raw of occurrences(inc, start - 5, lookAhead)) {
         const d = shiftWeekend(raw, inc.weekend);
         if (d >= start && d <= lookAhead && !(useBank && d <= bankDay)) {
-          pcs.push({ day: d, amount: num(inc.amount), name: inc.name || 'Paycheck', incomeId: inc.id, actual: false });
+          pcs.push({ day: d, amount: typ, name: inc.name || 'Paycheck', incomeId: inc.id, actual: false });
         }
       }
     }
@@ -284,9 +301,7 @@
       }
       for (const m of months) {
         if (monthKey(m) > lastMonth) continue;
-        // starting mid-month from a bank balance: only the rest of this month still needs funding
-        const frac = useBank && mode !== 'target' && m === months[0] ? (monthEnd(start) - start + 1) / (monthEnd(start) - monthStart(start) + 1) : 1;
-        const mAmt = frac === 1 ? monthly : Math.round(monthly * frac / (unit || 1)) * (unit || 1);
+        const mAmt = monthly;
         const cands = payIdx.filter((i) => monthKey(periods[i].day) === monthKey(m));
         if (!cands.length) {
           if (monthEnd(m) >= end) continue; // partial month at the end of the plan window
@@ -501,7 +516,7 @@
       default: return 0;
     }
   }
-  const api = { buildPlan, planToText, occurrences, toDay, fromDay, todayStr, addMonths, nextDates, monthlyFactor, daysInMonth, parts };
+  const api = { buildPlan, planToText, typicalPay, occurrences, toDay, fromDay, todayStr, addMonths, nextDates, monthlyFactor, daysInMonth, parts };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Planner = api;
 })(typeof window !== 'undefined' ? window : globalThis);
