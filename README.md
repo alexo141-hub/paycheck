@@ -12,6 +12,15 @@ It can also use a **local AI** (through [Ollama](https://ollama.com)) to explain
 
 ## What's inside
 
+- **Layout modeled on popular budgeting apps** (YNAB, Monarch, Copilot, Simplifi; see `docs/design-research.md`). Phone: bottom tabs **Home · Plan · (+) · Spending · Goals**, with a bell for alerts and a ☰ menu for Bills & income, Reports, Calendar, Assistant and Settings. Desktop: the same items in the sidebar.
+- **Spending pace.** The Home number comes with a small chart of spending so far against a steady pace until payday.
+- **Needs attention & alerts.** Bills due soon, a projected negative balance, over-limit categories and a stale bank balance, all behind the bell badge.
+- **Upcoming strip.** The next 30 days of bills and paydays, swipeable.
+- **Projected bank balance** for the next 60 days, with the lowest point marked.
+- **Search & filter purchases**, and mark a purchase **"not counted"** (transfers, refunds).
+- **Recurring detection.** When you import a CSV, it spots repeating charges and offers to turn them into bills.
+- **Reports.** Last month in review, money in vs out for six months, projections, health and tools.
+- **Bills & income** in one place, with a "this month" paid vs. upcoming summary.
 - **Guided setup.** A short first-run wizard covers your pay, current balance, common bills and goals. You can also explore with sample data first.
 - **Home.** Shows how much is **left until payday** (and what's safe to spend today), a to-do checklist, this paycheck's purchases (edit or delete any of them), where each paycheck goes, upcoming bills, health and goals.
 - **Starts from your real bank balance.** Setup asks what's in your account. Update it any time (Pay plan → Starting point) and the plan restarts from there.

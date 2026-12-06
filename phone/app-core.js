@@ -121,7 +121,61 @@
     App.current = plan.periods.find((p) => p.date <= App.today && App.today <= p.endDate) || plan.periods[0];
     App.health = F.healthScore({ plan, data, P });
   };
-  App.spentBetween = (a, b) => App.data.transactions.filter((t) => t.date >= a && t.date <= b).reduce((s, t) => s + (+t.amount || 0), 0);
+  App.spentBetween = (a, b) => App.data.transactions.filter((t) => !t.exclude && t.date >= a && t.date <= b).reduce((s, t) => s + (+t.amount || 0), 0);
+
+  /**
+   * Day-by-day bank balance forecast: paychecks in, bills out on the day they're paid,
+   * goal transfers out on payday, and each pay period's spending money spread over its days.
+   */
+  App.projectBalance = function () {
+    const st = App.data.settings, plan = App.plan;
+    if (st.bankBalance === '' || st.bankBalance == null || !st.bankDate || !plan.periods.length || !plan.periods[0].bank) return null;
+    const out = [];
+    let bal = 0;
+    const billsOn = {};
+    for (const p of plan.periods) for (const b of p.bills) billsOn[b.payOn] = (billsOn[b.payOn] || 0) + b.amount;
+    for (const p of plan.periods) {
+      const a = P.toDay(p.date), z = P.toDay(p.endDate);
+      const spentSoFar = App.spentBetween(p.date, App.today < p.endDate ? App.today : p.endDate);
+      const futureDays = Math.max(1, z - Math.max(a, P.toDay(App.today)) + 1);
+      const perDay = Math.max(0, p.free - (App.today >= p.date ? spentSoFar : 0)) / futureDays;
+      for (let d = a; d <= z; d++) {
+        const ds = P.fromDay(d);
+        if (d === a) bal += p.income - p.savingsTotal - p.investingTotal - p.debtTotal;
+        bal -= billsOn[ds] || 0;
+        bal -= ds < App.today ? App.spentBetween(ds, ds) : ds === App.today ? App.spentBetween(ds, ds) + perDay * 0 : perDay;
+        out.push({ date: ds, balance: Math.round(bal * 100) / 100 });
+      }
+    }
+    const future = out.filter((x) => x.date >= App.today);
+    const low = future.reduce((m, x) => (!m || x.balance < m.balance ? x : m), null);
+    return { series: out, future, low };
+  };
+
+  /** Things that need attention, most urgent first. */
+  App.alerts = function () {
+    const d = App.data, st = d.settings, list = [];
+    for (const w of App.plan.warnings.filter((x) => x.level === 'critical')) list.push({ level: 'crit', icon: 'alert', text: w.text, go: 'plan' });
+    const pr = App.projectBalance();
+    if (pr && pr.low && pr.low.balance < 0) list.push({ level: 'crit', icon: 'trend', text: `Your bank balance could dip to ${money(pr.low.balance, { round: true })} around ${fdate(pr.low.date)}.`, go: 'insights' });
+    const soon = P.fromDay(P.toDay(App.today) + 2);
+    const cur = App.current;
+    if (cur) for (const it of App.periodItems(cur)) if (it.kind === 'bill' && !it.b.setAside && it.b.payOn <= soon && !App.isDone(it.key)) list.push({ level: 'warn', icon: 'clock', text: `${it.name} (${money(it.b.partial ? it.b.total : it.amount)}) is due ${U.relDay(it.b.payOn, App.today)}.`, go: 'home' });
+    const mo = App.monthOutlook();
+    for (const [c, lim] of Object.entries(d.budgets || {})) { const sp = mo.byCat[c] || 0; if (sp > lim) list.push({ level: 'warn', icon: 'wallet', text: `${c} is ${money(sp - lim, { round: true })} over its monthly limit.`, go: 'spending' }); }
+    if (st.bankDate && U.daysBetween(st.bankDate, App.today) > 14) list.push({ level: 'info', icon: 'piggy', text: `Bank balance last updated ${fdate(st.bankDate)}. Update it to keep the plan accurate.`, action: 'bank' });
+    if (!st.bankDate && d.incomes.length && !d.sample) list.push({ level: 'info', icon: 'piggy', text: 'Add your bank balance so the plan starts from what you really have.', action: 'bank' });
+    return list;
+  };
+  App.showAlerts = function () {
+    const list = App.alerts();
+    const s = U.sheet({ title: 'Alerts', body: list.length ? `<div class="list">${list.map((a, i) => `<button class="item alert-item ${a.level}" data-a="${i}"><span class="avatar sm">${icon(a.icon, 18)}</span><div class="main-col small">${esc(a.text)}</div>${icon('right', 16)}</button>`).join('')}</div>` : `<div class="empty">${icon('check', 26)}<p>All good. Nothing needs attention.</p></div>` });
+    s.el.querySelectorAll('[data-a]').forEach((b) => { b.onclick = () => { const a = list[+b.dataset.a]; s.close(); if (a.action === 'bank') App.editBank(); else App.go(a.go); }; });
+  };
+  App.updateBell = function () {
+    const n = App.alerts().filter((a) => a.level !== 'info').length;
+    $$('.bell-count').forEach((el) => { el.textContent = n; el.hidden = !n; });
+  };
   /** Safe-to-spend numbers for the current pay period. */
   App.pocket = function () {
     const p = App.current;
@@ -397,8 +451,9 @@
         { k: 'category', label: 'Category', type: 'category', exclude: ['Debt'] },
         { k: 'note', label: 'Note', type: 'text', placeholder: 'What was it?', half: true },
         { k: 'date', label: 'Date', type: 'date', half: true, required: true },
+        { k: 'exclude', label: 'Don’t count toward my spending money', type: 'toggle', help: 'For refunds, reimbursable expenses or money moved between your own accounts.' },
       ],
-      values: item ? { ...item } : { amount: '', category: 'Dining', note: '', date: App.today, ...defaults },
+      values: item ? { exclude: false, ...item } : { amount: '', category: 'Dining', note: '', date: App.today, exclude: false, ...defaults },
       preview: (v) => {
         const pk = App.pocket();
         if (!pk || item || !(v.amount > 0) || v.date < pk.period.date || v.date > pk.period.endDate) return '';
@@ -535,6 +590,26 @@
       App.data = d; App.commit(); U.toast('Backup restored');
     } catch (err) { U.toast('That file is not a valid backup', { kind: 'warn' }); }
   };
+  /** Finds purchases that repeat about monthly at a similar amount (likely bills or subscriptions). */
+  App.detectRecurring = function (txs) {
+    const groups = {};
+    for (const t of txs) { const k = String(t.note || '').toLowerCase().replace(/[^a-z]/g, '').slice(0, 14); if (k.length >= 3) (groups[k] = groups[k] || []).push(t); }
+    const have = App.data.expenses.map((e) => String(e.name).toLowerCase().replace(/[^a-z]/g, '').slice(0, 14));
+    const out = [];
+    for (const [k, list] of Object.entries(groups)) {
+      if (list.length < 2 || have.some((h) => h && (k.includes(h) || h.includes(k)))) continue;
+      list.sort((a, b) => a.date.localeCompare(b.date));
+      const gaps = list.slice(1).map((t, i) => U.daysBetween(list[i].date, t.date));
+      if (!gaps.every((g) => g >= 25 && g <= 38)) continue;
+      const amts = list.map((t) => +t.amount).sort((a, b) => a - b);
+      const med = amts[Math.floor(amts.length / 2)];
+      if (!amts.every((a) => Math.abs(a - med) <= Math.max(1, med * 0.1))) continue;
+      const last = list[list.length - 1];
+      out.push({ name: (last.note || '').replace(/\s{2,}/g, ' ').trim().slice(0, 40), amount: med, category: last.category === 'Other' ? 'Subscriptions' : last.category, day: +last.date.slice(8) });
+    }
+    return out;
+  };
+
   App.importCSV = async function () {
     const f = await pickFile('.csv,text/csv,text/plain');
     if (!f) return;
@@ -542,17 +617,23 @@
     if (res.error) { U.toast(res.error, { kind: 'warn', ms: 5000 }); return; }
     const have = new Set(App.data.transactions.map((t) => `${t.date}|${t.amount}|${t.note}`));
     const fresh = res.items.filter((t) => !have.has(`${t.date}|${t.amount}|${t.note}`));
+    const recur = App.detectRecurring([...App.data.transactions, ...fresh]);
     const s = U.sheet({
       title: 'Import purchases', wide: true,
       body: `<p class="muted"><b>${fresh.length}</b> new purchase${fresh.length === 1 ? '' : 's'}${res.items.length > fresh.length ? ` · ${res.items.length - fresh.length} already added` : ''}</p>
+        ${recur.length ? `<div class="sub-head">${icon('repeat', 15)} Looks like repeating bills</div><div class="list">${recur.map((r, i) => `<label class="item"><input type="checkbox" class="switch" data-rec="${i}" checked><div class="main-col"><div class="title">${esc(r.name)}</div><div class="meta">monthly around the ${U.ordinal(r.day)}</div></div><div class="amt">${money(r.amount)}</div></label>`).join('')}</div><div class="sub-head">Purchases</div>` : ''}
         <div class="list" style="max-height:45vh;overflow:auto">${fresh.slice(0, 200).map((t) => `<div class="item"><span class="avatar sm">${F.emojiFor(t.category)}</span><div class="main-col"><div class="title">${esc(t.note || t.category)}</div><div class="meta">${fdate(t.date, { year: true })} · ${esc(t.category)}</div></div><div class="amt">${money(t.amount)}</div></div>`).join('') || '<div class="empty">Nothing new to import.</div>'}</div>`,
       footer: true,
     });
-    s.foot.innerHTML = `<span></span><div class="row-end"><button class="btn" data-c>Cancel</button><button class="btn primary" data-ok ${fresh.length ? '' : 'disabled'}>Import ${fresh.length}</button></div>`;
+    s.foot.innerHTML = `<span></span><div class="row-end"><button class="btn" data-c>Cancel</button><button class="btn primary" data-ok ${fresh.length || recur.length ? '' : 'disabled'}>Import ${fresh.length}</button></div>`;
     $('[data-c]', s.el).onclick = s.close;
     $('[data-ok]', s.el).onclick = () => {
-      for (const t of fresh) App.data.transactions.push({ id: U.uid(), ...t });
-      s.close(); App.commit(); U.toast(`${fresh.length} purchases imported`);
+      const picks = recur.filter((_, i) => { const c = s.el.querySelector(`[data-rec="${i}"]`); return c && c.checked; });
+      for (const r of picks) App.data.expenses.push({ id: U.uid(), name: r.name, amount: r.amount, category: r.category, schedType: 'monthly', day: r.day, flexMode: 'exact', split: false });
+      // purchases that are now bills shouldn't also count as spending
+      const keys = picks.map((r) => r.name.toLowerCase().replace(/[^a-z]/g, '').slice(0, 14));
+      for (const t of fresh) App.data.transactions.push({ id: U.uid(), ...t, exclude: keys.includes(String(t.note || '').toLowerCase().replace(/[^a-z]/g, '').slice(0, 14)) || undefined });
+      s.close(); App.commit(); U.toast(`${fresh.length} purchases imported${picks.length ? ` · ${picks.length} bill${picks.length > 1 ? 's' : ''} added` : ''}`);
     };
   };
 
@@ -685,9 +766,10 @@
 
   // ---------- shell ----------
   const NAV = [
-    ['', [['home', 'Home', 'home'], ['plan', 'Paychecks', 'plan'], ['spending', 'Spending', 'wallet'], ['goals', 'Goals & debts', 'target'], ['money', 'Bills & income', 'receipt']]],
-    ['', [['calendar', 'Calendar', 'calendar'], ['insights', 'Insights', 'sparkles'], ['assistant', 'AI assistant', 'chat']]],
+    ['', [['home', 'Home', 'home'], ['plan', 'Plan', 'plan'], ['spending', 'Spending', 'wallet'], ['goals', 'Goals', 'target']]],
+    ['', [['money', 'Bills & income', 'repeat'], ['insights', 'Reports', 'chart'], ['calendar', 'Calendar', 'calendar'], ['assistant', 'Assistant', 'chat']]],
   ];
+  const MAIN_TABS = ['home', 'plan', 'spending', 'goals'];
   const ALIAS = { debts: ['goals', 'goalsTab', 'debts'], income: ['money', 'moneyTab', 'income'], bills: ['money', 'moneyTab', 'bills'] };
   App.NAV = NAV;
   const TITLES = Object.fromEntries(NAV.flatMap(([, items]) => items.map(([id, label]) => [id, label])));
@@ -705,24 +787,27 @@
         </aside>
         <div class="main">
           <header class="topbar"><div><h1 id="pageTitle"></h1><div class="sub" id="pageSub"></div></div><span class="spacer"></span>
+            <button class="icon-btn bell" id="bellBtn" aria-label="Alerts">${icon('bell', 21)}<span class="bell-count" hidden></span></button>
+            <button class="icon-btn menu-btn" id="menuBtn" aria-label="Menu">${icon('menu', 22)}</button>
             <button class="btn primary" id="addBtn">${icon('plus', 18)}<span>Add</span></button></header>
           <main class="content" id="page"></main>
         </div>
         <nav class="bottom-nav">
           <button data-nav="home">${icon('home', 22)}Home</button>
-          <button data-nav="plan">${icon('plan', 22)}Paychecks</button>
+          <button data-nav="plan">${icon('plan', 22)}Plan</button>
           <button data-add aria-label="Add"><span class="fab">${icon('plus', 26)}</span></button>
+          <button data-nav="spending">${icon('wallet', 22)}Spending</button>
           <button data-nav="goals">${icon('target', 22)}Goals</button>
-          <button data-more>${icon('menu', 22)}More</button>
         </nav>
       </div>`;
     $('#addBtn').onclick = App.quickAdd;
     $('.bottom-nav [data-add]').onclick = App.quickAdd;
     $$('.bottom-nav [data-nav]').forEach((b) => { b.onclick = () => App.go(b.dataset.nav); });
-    $('.bottom-nav [data-more]').onclick = () => {
+    $('#bellBtn').onclick = App.showAlerts;
+    $('#menuBtn').onclick = () => {
       const s = U.sheet({
-        title: 'More',
-        body: `<div class="tiles">${[...NAV.flatMap(([, items]) => items), ['settings', 'Settings', 'settings']].filter(([id]) => !['home', 'plan', 'goals'].includes(id))
+        title: 'Menu',
+        body: `<div class="tiles">${[...NAV.flatMap(([, items]) => items), ['settings', 'Settings', 'settings']].filter(([id]) => !MAIN_TABS.includes(id))
           .map(([id, label, ic]) => `<button class="tile" data-go="${id}"><span class="avatar sm accent">${icon(ic, 18)}</span><strong>${label}</strong></button>`).join('')}</div>`,
       });
       s.el.querySelectorAll('[data-go]').forEach((b) => { b.onclick = () => { s.close(); App.go(b.dataset.go); }; });
@@ -743,8 +828,7 @@
     if (ALIAS[r]) { App[ALIAS[r][1]] = ALIAS[r][2]; r = ALIAS[r][0]; }
     App.route = App.views[r] ? r : 'home';
     $$('[data-nav]').forEach((a) => a.classList.toggle('active', a.dataset.nav === App.route || (App.route === 'settings' && a.dataset.nav === 'settings')));
-    const more = $('.bottom-nav [data-more]');
-    if (more) more.classList.toggle('active', !['home', 'plan', 'goals'].includes(App.route));
+    App.updateBell();
     $('#pageTitle').textContent = App.route === 'home' ? greeting() : TITLES[App.route];
     $('#pageSub').textContent = App.route === 'home' ? new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }) : '';
     App.applyTheme();
